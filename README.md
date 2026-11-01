@@ -83,7 +83,7 @@ Open http://localhost:4200 and log in with the email and password you set for th
 
 ### Environment variables
 
-Set these in `backend/.env` and `ml/.env`. Neither file is committed.
+Set these in `backend/.env` and `ml/.env`. Neither file is committed. `backend/.env.example` and `ml/.env.example` explain every value, including how to generate secrets, so start by copying those.
 
 | Variable | File | Purpose |
 |----------|------|---------|
