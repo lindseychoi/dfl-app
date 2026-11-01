@@ -1,0 +1,25 @@
+<mat-sidenav-container class="shell" [class.app]="auth.isLoggedIn()">
+  <mat-sidenav mode="side" [opened]="auth.isLoggedIn()">
+    <div class="identity">
+      <span>{{ auth.role()?.toUpperCase() }}</span>
+    </div>
+    <mat-nav-list>
+      <a mat-list-item routerLink="/home">Home</a>
+      <a mat-list-item routerLink="/predict">Predict</a>
+      @if (auth.isAdmin()) {
+        <a mat-list-item routerLink="/admin">Admin</a>
+      }
+    </mat-nav-list>
+  </mat-sidenav>
+  <mat-sidenav-content>
+    @if (auth.isLoggedIn()) {
+      <button mat-button type="button" class="logout" (click)="auth.logout()">
+        Log out
+        <mat-icon iconPositionEnd>arrow_forward</mat-icon>
+      </button>
+    }
+    <main [class.page]="auth.isLoggedIn()">
+      <router-outlet />
+    </main>
+  </mat-sidenav-content>
+</mat-sidenav-container>

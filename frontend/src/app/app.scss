@@ -1,0 +1,25 @@
+/* Layout only: colors, fonts and the rest come from the default Material theme. */
+
+.shell {
+  height: 100vh;
+}
+
+mat-sidenav {
+  width: 16rem;
+}
+
+.identity {
+  padding: 1.5rem 1rem;
+  text-align: center;
+}
+
+.page {
+  margin: 4rem 2rem 2rem;
+}
+
+.logout {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  z-index: 1;
+}
