@@ -1,0 +1,72 @@
+Let's build Team 1 an actual machine learning classifier.
+
+We're going to use Python, pandas, and scikit-learn to train a model that answers one question:
+
+Is this orbital object debris? YES or NO.
+
+The script will:
+
+1. Load a SATCAT CSV file.
+2. Identify known debris objects using their catalog classifications.
+3. Extract orbital measurements without giving the model the answer.
+4. Train a Random Forest classifier.
+5. Evaluate accuracy, precision, recall, and the confusion matrix.
+6. Save the trained model so you can use it to classify other objects.
+
+We'll also compare it against a simple baseline. That's important for your class because you need to demonstrate that machine learning provides value.
+
+One critical limitation: this is a classification model, not a debris-detection system. It learns patterns from known catalog objects and estimates the classification of new records.
+
+## Your Python script is ready
+
+space_debris_classifier.py
+
+Python · Random Forest · SATCAT binary classification
+
+&#x20;Download Python script
+
+### Step 1 — Install the libraries
+
+```
+pip install pandas scikit-learn joblib
+```
+
+### Step 2 — Get your SATCAT data
+
+Export a CSV containing at least these columns:
+
+```
+OBJECT_TYPE
+PERIGEE
+APOGEE
+INCLINATION
+PERIOD
+```
+
+The script recognizes common object-type labels and excludes unknown classifications from training.
+
+### Step 3 — Train the model
+
+Save the CSV as `satcat.csv` in the same folder as the Python script.
+
+```
+python space_debris_classifier.py train --csv satcat.csv
+```
+
+You'll receive a classification report, confusion matrix, baseline comparison, and saved model file.
+
+### Step 4 — Test a new object
+
+For example, enter these hypothetical orbital measurements:
+
+```
+python space_debris_classifier.py predict --perigee 500 --apogee 520 --inclination 98 --period 95
+```
+
+The model will return a YES/NO prediction and an estimated probability. These are illustrative inputs, not a verified satellite.
+
+Important: I verified that the Python script compiles, but I haven't trained or tested it against a real SATCAT export yet. Its predictive performance is still unknown, and its probability estimates are not calibrated.
+
+For Team 1, I'd start by getting Lindsey's actual SATCAT CSV and running this version. Then we can determine whether the data needs cleaning, which features are most useful, and whether the model performs well enough to support your project.
+
+This gets you from a project idea to a testable machine learning implementation without getting buried in orbital physics.
