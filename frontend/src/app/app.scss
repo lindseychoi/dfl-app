@@ -1,25 +1,126 @@
-/* Layout only: colors, fonts and the rest come from the default Material theme. */
+.shell.app {
+  display: flex;
+  min-height: 100vh;
+}
 
-.shell {
+.sidebar {
+  position: sticky;
+  top: 0;
+  flex: 0 0 var(--sidebar-width);
+  box-sizing: border-box;
   height: 100vh;
+  padding: 24px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  background: var(--panel-flat);
+  border-right: 1px solid var(--line);
+  backdrop-filter: blur(16px);
 }
 
-mat-sidenav {
-  width: 16rem;
+.brand {
+  padding: 0 12px;
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: 0.18em;
 }
 
-.identity {
-  padding: 1.5rem 1rem;
-  text-align: center;
+.links {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  a {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 42px;
+    padding: 0 12px;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    text-decoration: none;
+    font-weight: 500;
+
+    &:hover {
+      background: rgba(127, 220, 255, 0.07);
+      color: var(--text);
+    }
+
+    &.active {
+      background: linear-gradient(90deg, var(--cyan-bg), transparent);
+      box-shadow: inset 2px 0 0 var(--cyan);
+      color: var(--text);
+
+      mat-icon {
+        color: var(--cyan);
+      }
+    }
+  }
 }
 
+.model {
+  margin-top: auto;
+  display: flex;
+  justify-content: space-between;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.user {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 6px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+
+  span {
+    display: flex;
+    flex-direction: column;
+  }
+
+  button {
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+
+    &:hover {
+      background: rgba(127, 220, 255, 0.07);
+      color: var(--text);
+    }
+  }
+}
+
+/* A full-height column, so pages like Globe and Data can fill the screen with flex: 1. */
 .page {
-  margin: 4rem 2rem 2rem;
+  flex: 1;
+  min-width: 0;
+  min-height: 100vh;
+  box-sizing: border-box;
+  padding: 24px 40px 40px;
+  display: flex;
+  flex-direction: column;
 }
 
-.logout {
-  position: absolute;
-  top: 1rem;
-  right: 1rem;
-  z-index: 1;
+@media (max-width: 800px) {
+  .shell.app {
+    flex-direction: column;
+  }
+
+  .sidebar {
+    position: static;
+    height: auto;
+    flex-basis: auto;
+  }
+
+  .page {
+    min-height: 0;
+    padding: 20px 16px;
+  }
 }

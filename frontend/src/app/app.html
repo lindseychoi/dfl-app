@@ -1,25 +1,35 @@
-<mat-sidenav-container class="shell" [class.app]="auth.isLoggedIn()">
-  <mat-sidenav mode="side" [opened]="auth.isLoggedIn()">
-    <div class="identity">
-      <span>{{ auth.role()?.toUpperCase() }}</span>
-    </div>
-    <mat-nav-list>
-      <a mat-list-item routerLink="/home">Home</a>
-      <a mat-list-item routerLink="/predict">Predict</a>
-      @if (auth.isAdmin()) {
-        <a mat-list-item routerLink="/admin">Admin</a>
-      }
-    </mat-nav-list>
-  </mat-sidenav>
-  <mat-sidenav-content>
-    @if (auth.isLoggedIn()) {
-      <button mat-button type="button" class="logout" (click)="auth.logout()">
-        Log out
-        <mat-icon iconPositionEnd>arrow_forward</mat-icon>
-      </button>
-    }
-    <main [class.page]="auth.isLoggedIn()">
-      <router-outlet />
-    </main>
-  </mat-sidenav-content>
-</mat-sidenav-container>
+<div class="shell" [class.app]="auth.isLoggedIn()">
+  @if (auth.isLoggedIn()) {
+    <nav class="sidebar" aria-label="Main">
+      <span class="brand">IS IT TRASH</span>
+      <div class="links">
+        @for (link of links; track link.path) {
+          <a [routerLink]="link.path" routerLinkActive="active">
+            <mat-icon>{{ link.icon }}</mat-icon>{{ link.label }}
+          </a>
+        }
+        @if (auth.isAdmin()) {
+          <a routerLink="/admin" routerLinkActive="active">
+            <mat-icon>admin_panel_settings</mat-icon>Admin
+          </a>
+        }
+      </div>
+      <div class="panel model">
+        <strong>Model</strong>
+        <span class="dim"><span class="dot" [class]="mlStatus()"></span> {{ mlStatus() }}</span>
+      </div>
+      <div class="user">
+        <span>
+          {{ auth.email() }}
+          <span class="dim">{{ auth.role() }}</span>
+        </span>
+        <button type="button" aria-label="Log out" (click)="auth.logout()">
+          <mat-icon>logout</mat-icon>
+        </button>
+      </div>
+    </nav>
+  }
+  <main [class.page]="auth.isLoggedIn()">
+    <router-outlet />
+  </main>
+</div>

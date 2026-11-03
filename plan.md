@@ -364,6 +364,22 @@ Every number on this page comes from `report.json`.
 
 ## 9. Build order
 
+### Phase 0: Styled skeleton
+Get the whole app looking right with placeholder content, so every later phase is just wiring real data into existing UI. The existing login, auth and `/predict` flow keep working throughout.
+
+- [ ] **Theme:** visual tokens from §6 as CSS custom properties in `styles.scss`, a dark Material theme to match, Space Grotesk + JetBrains Mono fonts, and the starfield + nebula background
+- [ ] **Shell:** replace the current sidenav with the sidebar from the wireframe: brand, nav with icons and badges, model status card, user and log out
+- [ ] **Routes:** Overview, Globe, Classify, Data, Findings (all behind `authGuard`). Home becomes Overview. Restyle Login.
+- [ ] **Shared pieces:** glass panel style, stat tile, status dot, verdict badge (TRASH / NOT TRASH), section header (label + snapshot + UTC clock)
+- [ ] **Each page:** the wireframe layout with placeholder content (panels, tiles, tables, verdict area) in place and ready to wire up
+  - Globe: placeholder viewport where Cesium will go, with the overlay panels and the globe/chart toggle
+  - Data: placeholder table area where AG Grid will go, with the toolbar and filter chips
+  - Classify: keep the working form, restyled with the idle → classifying → result states
+- [ ] **States:** loading, empty and error styles defined once and used on every page
+- **Not in Phase 0:** Cesium, AG Grid, new API routes, model changes
+
+### Phase 1 onward
+
 1. **Profile the data** (ask before downloading)
    - [ ] Download CelesTrak SATCAT CSV once (local only, not committed)
    - [ ] Counts: in orbit, by type, by operational status, UNK, unknown-status payloads
@@ -381,8 +397,7 @@ Every number on this page comes from `report.json`.
 6. **Findings page:** driven by `report.json`
 7. **Overview page:** summary endpoint + tiles + recent classifications
 8. **Globe page:** Cesium (lazy), satellite.js worker, layers, Kessler mode, scatter toggle
-9. **Shell and theme:** sidebar, tokens, starfield (can start in parallel with 4)
-10. **Polish:** states, warm-up, accessibility, README, tests, demo run-through
+9. **Polish:** states, warm-up, accessibility, README, tests, demo run-through
 
 ---
 

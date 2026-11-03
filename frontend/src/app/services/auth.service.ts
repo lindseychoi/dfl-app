@@ -9,8 +9,9 @@ import { LoginResponse, Role, User } from '../models/user.model';
 export const API_URL = '/api/v1';
 const TOKEN_KEY = 'dfl-app.token';
 const ROLE_KEY = 'dfl-app.role';
+const EMAIL_KEY = 'dfl-app.email';
 
-/** Keeps the login state (token, role) in the browser and in signals, and calls the login API. */
+/** Keeps the login state (token, role, email) in the browser and in signals, and calls the login API. */
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly http = inject(HttpClient);
@@ -19,6 +20,7 @@ export class AuthService {
 
   private readonly token = signal<string | null>(localStorage.getItem(TOKEN_KEY));
   readonly role = signal<Role | null>(localStorage.getItem(ROLE_KEY) as Role | null);
+  readonly email = signal<string | null>(localStorage.getItem(EMAIL_KEY));
   readonly isLoggedIn = computed(() => this.token() !== null);
   readonly isAdmin = computed(() => this.role() === 'admin');
 
@@ -28,8 +30,10 @@ export class AuthService {
       tap(({ token, user }) => {
         localStorage.setItem(TOKEN_KEY, token);
         localStorage.setItem(ROLE_KEY, user.role);
+        localStorage.setItem(EMAIL_KEY, user.email);
         this.token.set(token);
         this.role.set(user.role);
+        this.email.set(user.email);
       })
     );
   }
@@ -48,8 +52,10 @@ export class AuthService {
     this.dialog.closeAll();
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(ROLE_KEY);
+    localStorage.removeItem(EMAIL_KEY);
     this.token.set(null);
     this.role.set(null);
+    this.email.set(null);
     this.router.navigate(['/']);
   }
 }

@@ -1,15 +1,21 @@
 import { Routes } from '@angular/router';
 import { adminGuard, authGuard, guestGuard } from './guards/auth.guard';
 import { Admin } from './pages/admin/admin';
-import { Home } from './pages/home/home';
+import { Classify } from './pages/classify/classify';
+import { Data } from './pages/data/data';
+import { Findings } from './pages/findings/findings';
+import { Globe } from './pages/globe/globe';
 import { Login } from './pages/login/login';
-import { Predict } from './pages/predict/predict';
+import { Overview } from './pages/overview/overview';
 
 /** The login page at the root. Every other page needs a login. */
 export const routes: Routes = [
   { path: '', component: Login, pathMatch: 'full', canActivate: [guestGuard] },
-  { path: 'home', component: Home, canActivate: [authGuard] },
-  { path: 'predict', component: Predict, canActivate: [authGuard] },
+  { path: 'overview', component: Overview, canActivate: [authGuard] },
+  { path: 'globe', component: Globe, canActivate: [authGuard] },
+  { path: 'classify', component: Classify, canActivate: [authGuard] },
+  { path: 'data', component: Data, canActivate: [authGuard] },
+  { path: 'findings', component: Findings, canActivate: [authGuard] },
   { path: 'admin', component: Admin, canActivate: [authGuard, adminGuard] },
   { path: '**', redirectTo: '' },
 ];

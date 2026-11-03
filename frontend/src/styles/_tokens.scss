@@ -1,0 +1,34 @@
+/* Design tokens: the palette, fonts and radii (see plan.md §6). One-off hover and focus tints stay inline. */
+
+:root {
+  --bg: #04060c;
+  --text: #e8f1ff;
+  --text-muted: #a9bad3;
+  --text-dim: #8ea3c2;
+
+  --cyan: #4cc9f0;
+  --cyan-light: #7fdcff;
+  --cyan-pale: #9fe6ff;
+  --cyan-bg: rgba(76, 201, 240, 0.14);
+  --violet-light: #c9b8ff;
+
+  --trash: #ff4d6d;
+  --trash-text: #ff8fa3;
+  --ok: #34e0a1;
+
+  --line: rgba(127, 220, 255, 0.14);
+  --line-strong: rgba(127, 220, 255, 0.32);
+  --panel: linear-gradient(160deg, rgba(22, 32, 58, 0.7), rgba(8, 12, 24, 0.7));
+  --panel-flat: rgba(8, 12, 24, 0.6);
+  --field: rgba(4, 8, 18, 0.6);
+  --tooltip: #0d1426;
+
+  --radius-lg: 20px;
+  --radius: 16px;
+  --radius-sm: 10px;
+
+  --font: 'Space Grotesk', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --sidebar-width: 264px;
+}
