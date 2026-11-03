@@ -13,8 +13,8 @@ import { AuthService } from '../../services/auth.service';
       <span class="eyebrow">Orbital debris classification</span>
       <h1>Is it <em>trash?</em></h1>
       <p class="muted">
-        A random forest trained on the CelesTrak satellite catalog flags debris, spent rocket
-        bodies and dead satellites from four orbital elements alone.
+        Is that object in orbit a working satellite or space junk? A model trained on the public
+        satellite catalog makes the call from its orbit alone.
       </p>
     </section>
 
