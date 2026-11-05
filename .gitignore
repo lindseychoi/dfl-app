@@ -51,3 +51,7 @@ __pycache__/
 .pytest_cache/
 
 __screenshots__/
+
+# Downloaded catalog data stays local, except the frozen snapshot the team trains on
+ml/data/*
+!ml/data/satcat-2026-11-03.csv

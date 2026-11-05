@@ -24,7 +24,7 @@ A web app that classifies objects in Earth orbit as **TRASH** or **NOT TRASH** f
 | Overview | Landing page after login: catalog and model summary, recent classifications |
 | Globe | Cesium globe of objects with public positions, plus an altitude × inclination chart toggle |
 | Classify | Enter an orbit or pick a catalog object and get a verdict |
-| Data | AG Grid, server-paginated, every in-orbit object with its prediction |
+| Data | AG Grid with pagination (client-side), every in-orbit object with its prediction |
 | Findings | The report: metrics, baseline, errors, limitations |
 
 ---
@@ -42,6 +42,14 @@ A web app that classifies objects in Earth orbit as **TRASH** or **NOT TRASH** f
 | Look | First mockup's style (dark, starfield, glass, cyan/violet glow), **with more detail, not less** |
 | Layout | Keep the **sidebar** and panels |
 | Mockup improvements | All five: real content, richer verdict, fuller sidebar, finer detail, domain-specific wording |
+| Blank-status payloads | **Unknown** (1,439, mostly launched before 2000). They join the inference set. |
+| Partially operational payloads | **Not trash** |
+| Objects with no orbital values | Kept in the table, flagged "no orbit data"; never trained on or scored |
+| Training data | **One frozen snapshot in the repo:** `ml/data/satcat-2026-11-03.csv`, so the whole team trains on the same file |
+| Raw pull storage | **None.** App pulls only update the `objects` collection. |
+| Pull trigger | Admin button only (scheduled job later if needed) |
+| Grid | Client-side AG Grid with pagination |
+| Build order | **App first, training as a team later.** Pages show catalog labels until a model exists. |
 
 ---
 
@@ -66,26 +74,68 @@ Showing their data (or model predictions built from it) to a professor or classm
 - **Usage limits:** CelesTrak enforces about one download per update (data updates every 2 hours) and may block clients over ~100 MB/day. Pull on a schedule into Mongo and **never call CelesTrak from the browser or on page load.**
 - Verify the exact URLs, column names and group names against CelesTrak's docs before building the pull job.
 
+### Storage
+- **Training data:** one frozen SATCAT snapshot kept in the repo, `ml/data/satcat-2026-11-03.csv` (6.8 MB). Everyone trains on the same file, and `report.json` names it.
+- **App data:** each pull updates the `objects` collection in place. Raw files aren't stored.
+
 ### Mongo collections
 
-| Collection | Contents |
-|---|---|
-| `objects` | One document per SATCAT row, keyed by `noradId`. Catalog fields + `isTrash` (label under definition C) + `prediction { isTrash, confidence, modelVersion }` + optional `orbit { tle1, tle2, epoch }` when GP data exists. Indexed on the fields the grid sorts and filters by. |
-| `catalog_snapshots` | One per pull: pulled at, source, row counts, how many have orbits, new and changed counts |
-| `models` | One per trained version: report JSON, training snapshot, active flag. Model file in GridFS (only needed if we adopt training option 2). |
+**`objects`**: one document per SATCAT row (~71k), keyed by NORAD ID. Every SATCAT column is kept (the Data page shows the dataset), converted to numbers, dates and `null` for blanks, plus derived fields:
+```js
+{
+  noradId: 27386,               // unique index
+  name: 'ENVISAT',
+  objectId: '2002-009A',        // international designator
+  launchGroup: '2002-009',      // what the train/test split groups by
+  type: 'PAY',                  // PAY | R/B | DEB | UNK
+  opsStatus: '-',               // raw catalog code
+  owner, launchDate, launchSite, decayDate,
+  perigee, apogee, inclination, period, rcs, dataStatus, orbitCenter, orbitType,
+  inOrbit: true,                // not decayed + Earth-orbiting
+  label: 'trash',               // catalog truth under definition C: 'trash' | 'not_trash' | null (unknown)
+  prediction: { isTrash, confidence, modelVersion, scoredAt },   // absent until scored
+  disagrees: false,             // label != null && label != prediction
+  orbit: { elements, epoch, group },  // only if a CelesTrak GP group covers it
+  firstSeenAt, updatedAt        // firstSeenAt powers "N new since model v1"
+}
+```
+The orbit lives **on the object**, so the globe query is just "objects that have an orbit". No join on read.
 
-We store the orbit **on the object** rather than in a separate collection, so the globe query is just "objects that have an orbit". No join on read.
+**`snapshots`**: one per pull. Status (running / done / failed), start and finish times, rows read / inserted / updated, how many have orbits, error if any.
+
+**`classifications`**: runs from the Classify page (inputs, NORAD ID if picked, result, model version, user, time). Feeds "Recent classifications" on Overview.
+
+The model file and `report.json` ship with the Flask service (training option 1). Express serves the report by asking Flask for it.
 
 ### Pull job (Express)
+`pullCatalog()` runs from the admin **"Pull latest catalog"** button (and an optional `npm run pull` script for a daily schedule). Express owns it because it already owns Mongo and auth.
 ```
-fetch SATCAT CSV → fetch GP groups (4 requests) →
-  1. upsert SATCAT rows into `objects` by noradId (bulkWrite)
-  2. set objects[noradId].orbit from GP records (bulkWrite)
-  3. clear `orbit` on objects missing from this GP pull
-  4. score new or changed objects with the current model
-  5. write a `catalog_snapshots` record
+1. Guard: refuse if the last pull was under 2 hours ago
+2. Create a snapshot { status: 'running' }
+3. Fetch the SATCAT CSV (1 request) → parse → compute inOrbit + label
+4. bulkWrite upserts by noradId, in batches of ~1,000
+5. Fetch the 4 GP groups → set objects.orbit
+6. Unset orbit on objects not in this GP pull
+7. Score new or changed objects (below)
+8. Mark the snapshot done, with counts
 ```
-Triggered by the admin **"Pull latest catalog"** button on the Data page and/or a daily schedule. Express owns this because it already owns Mongo and auth. Flask only **reads** `objects` when training.
+- **Runs in the background:** 70k upserts plus scoring can take longer than Heroku's 30-second request limit. `POST .../catalog/pull` returns **202** with the snapshot ID, and the Data page polls the snapshot for progress.
+- **GP format, to check:** classic TLE can't hold catalog numbers over 99999, and new objects already exceed that. CelesTrak's JSON (OMM) format can. Confirm `satellite.js` reads OMM before choosing.
+
+### Scoring and storing predictions
+Express asks Flask in batches, and Express does all the writing:
+```
+Express: find in-orbit objects needing a score
+  → POST Flask /predict/batch  [{ noradId, perigee, apogee, inclination, period }, …]   (~1,000 per call)
+  ← [{ noradId, isTrash, confidence }, …]
+  → bulkWrite prediction + disagrees onto each object
+```
+- Express stays the only Mongo writer; Flask never gets database credentials.
+- **When:** after a pull (unscored or changed objects), and after a new model deploys (everything whose `prediction.modelVersion` doesn't match Flask's `GET /model/info`).
+- Only the **current** prediction is kept. Findings reads metrics from `report.json`, not from stored predictions.
+
+### One definition of trash
+The label rule is needed by Express (to store `label`) and by the training script. It lives in **one shared file** (e.g. `shared/trash-definition.json`) that both read, so they can't drift apart.
 
 ---
 
@@ -96,11 +146,25 @@ Triggered by the admin **"Pull latest catalog"** button on the Data page and/or 
 |---|---|
 | `DEB` | Trash |
 | `R/B` | Trash |
-| `PAY` + nonoperational status | Trash |
-| `PAY` + operational status | Not trash |
-| `UNK`, or payload with unknown status | **Excluded from training.** These are the inference set (the "unknowns"). |
+| `PAY` + status `-` (nonoperational) | Trash |
+| `PAY` + status `+` `P` `B` `S` `X` (operational, partial, backup, spare, extended) | Not trash |
+| `UNK`, or `PAY` with blank status | **Unknown.** Excluded from training; these are the inference set. |
 
-Check how `OPS_STATUS_CODE` is filled in the real data before finalizing. It may be blank or stale for many payloads.
+### What's in the data (profiled Nov 3, `ml/scripts/profile_catalog.py`)
+- **71,231** objects in total; **35,141 in Earth orbit** (not decayed, orbit center Earth).
+- In orbit: 20,253 payloads, 12,534 debris, 2,301 rocket bodies, 53 unknown type.
+- Labels in orbit: **17,354 not trash, 16,295 trash, 1,492 unknown**. Nearly balanced, so the majority baseline is 0.50 balanced accuracy.
+- Payload status: 16,905 operational, 1,460 nonoperational, 411 partial, **1,439 blank** (almost all launched before 2000, so probably dead but unlabeled).
+- **332** in-orbit objects have no orbital values (data status `NEA`).
+- **Starlink is 11,182 of the 17,354 not-trash objects (64%).**
+- Largest launch group: Fengyun-1C (`1999-025`) with **2,316** debris pieces in orbit; Cosmos 2251 (`1993-036`) has 611. The split must be grouped by launch.
+- In-orbit rows are 3.3 MB as CSV, so the client-side grid is fine.
+
+### For the team training session
+- [ ] Starlink dominance: train on everything and also report metrics **excluding Starlink** (recommended), or cap / downweight it?
+- [ ] Blank-status payloads: keep as unknowns (stored that way in the app), or label them trash for training?
+- [ ] Training approach (option 1, 2 or 3 below), and whether the professor wants to see it train live
+- [ ] Per-prediction explanations for "what pushed the verdict" (SHAP or tree contributions), or drop that panel
 
 ### Filters
 - Not decayed (`DECAY_DATE` empty)
@@ -152,24 +216,29 @@ Check how `OPS_STATUS_CODE` is filled in the real data before finalizing. It may
 
 ## 5. Backend API (Express)
 
+All routes are under `/api/v1`.
+
 | Method | Route | Notes |
 |---|---|---|
-| GET | `/api/objects` | Server-side pagination, sort, filter, search (powers AG Grid) |
-| GET | `/api/objects/:noradId` | One object (globe card, Classify prefill) |
-| GET | `/api/objects/orbits` | Objects with GP data: noradId, name, TLE, prediction (globe) |
-| GET | `/api/objects/scatter` | Compact altitude / inclination / prediction for all in-orbit objects (chart) |
-| GET | `/api/summary` | Overview tiles: counts, trash share by orbit type, snapshot info |
-| GET | `/api/report` | Active model's `report.json` (Findings) |
-| POST | `/api/ml/predict` | Existing route. Change the body from `features[]` to named fields `{ perigee, apogee, inclination, period }` |
-| GET | `/api/ml/health` | Existing route. Powers "Model: online" |
-| POST | `/api/admin/catalog/pull` | Admin only. Runs the pull job and returns a snapshot summary |
+| GET | `/objects` | All rows (in orbit by default, `?all=true` for decayed too), only the grid's columns, gzip-compressed and cached by snapshot ID. AG Grid sorts, filters and paginates in the browser. |
+| GET | `/objects/:noradId` | One object (globe card, Classify prefill) |
+| GET | `/objects/orbits` | Objects with GP data: noradId, name, elements, prediction (globe) |
+| GET | `/objects/scatter` | Compact altitude / inclination / prediction for all in-orbit objects (chart) |
+| GET | `/summary` | Overview tiles: counts calculated in Mongo, trash share by orbit type, snapshot info |
+| GET | `/report` | Active model's `report.json` (Findings) |
+| POST | `/ml/predict` | Existing route. Change the body from `features[]` to named fields `{ perigee, apogee, inclination, period }` |
+| GET | `/ml/health` | Existing route. Powers "Model: online" |
+| POST | `/admin/catalog/pull` | Admin only. Starts the pull job, returns 202 + snapshot ID |
+| GET | `/admin/catalog/pulls/:id` | Admin only. Pull progress and counts |
+
+Flask additions: `POST /predict/batch` and `GET /model/info` (version), called only by Express.
 
 ---
 
 ## 6. Frontend
 
 ### Stack additions
-- **AG Grid Community** with the **Infinite Row Model + pagination** (server-side pagination is supported in the free edition this way)
+- **AG Grid Community** with the **client-side row model + pagination**. ~70k rows is small enough to load once; sorting and filtering are then instant. Revisit server-side only if the real payload turns out much bigger than a few MB compressed.
 - **Cesium**, lazy-loaded on the Globe route only (bundle is ~3 MB+). Copy `Workers/`, `Assets/`, `ThirdParty/`, `Widgets/` via `angular.json` assets, set `CESIUM_BASE_URL`, and include `widgets.css`. Turn off the default widgets (timeline, animation, base layer picker, geocoder, help).
 - **satellite.js**: compute positions from TLEs in a **web worker**
 - A small charting option for the scatter (or plain SVG/canvas)
@@ -222,10 +291,11 @@ Active item: cyan gradient background + 2px cyan left bar. The Data badge shows 
 │   ORBITAL DEBRIS CLASSIFICATION       ┌─────────────────────────┐ │
 │   Is it                (orbit rings   │ Sign in                 │ │
 │   trash?                animating)    │ Use the account your    │ │
-│   A random forest trained on the      │ team admin created.     │ │
-│   CelesTrak catalog flags debris,     │ Email    [✉ ________ ]  │ │
-│   rocket bodies and dead satellites   │ Password [🔒 _______ ]  │ │
-│   from four orbital elements.         │ [      Sign in  →     ] │ │
+│   Is that object in orbit a working   │ team admin created.     │ │
+│   satellite or space junk? A model    │ Email    [✉ ________ ]  │ │
+│   trained on the public satellite     │ Password [🔒 _______ ]  │ │
+│   catalog makes the call from its     │ [      Sign in  →     ] │ │
+│   orbit alone.                        │                         │ │
 │                                       │ ● Model service online  │ │
 │   [SOURCE CelesTrak] [IN ORBIT n]     └─────────────────────────┘ │
 │   [MODEL v1 · trained date]                                       │
@@ -303,7 +373,7 @@ Active item: cyan gradient background + 2px cyan left bar. The Data badge shows 
 │ │Rows per page 50 ▾       1–50 of 29,412       ‹ 1 2 3 … 589 ›     │ │
 │ └──────────────────────────────────────────────────────────────────┘ │
 ```
-- Each page is fetched from the API. Sort and filter happen in Mongo.
+- Rows load once from `/objects`; AG Grid sorts, filters and paginates in the browser.
 - Row actions: show on globe (if it has an orbit), open in Classify.
 - "Pull latest catalog" is admin only.
 
@@ -341,7 +411,7 @@ Every number on this page comes from `report.json`.
 - **Model warm-up:** ping the ML service on login. If it's on a host that sleeps when idle, the first prediction in front of the class will hang.
 - **Visible status:** "Model: online/offline" in the sidebar card, and friendly errors instead of broken screens.
 - **States everywhere:** loading (skeletons), empty, error.
-- **Performance:** lazy-load Cesium, server-paginate the grid, compute positions in a web worker.
+- **Performance:** lazy-load Cesium, compress and cache the grid's rows, compute positions in a web worker.
 - **Accessibility:** real buttons and links, labels on inputs, visible focus states, tooltips for terms (perigee, inclination, eccentricity, balanced accuracy).
 - **Honesty on screen:** data source and snapshot date, model version, "elements as of…", "showing N objects with public elements", limitations section.
 - **README:** architecture diagram (Angular → Express → Flask → Mongo, CelesTrak pull), how to run, how to retrain.
@@ -364,51 +434,47 @@ Every number on this page comes from `report.json`.
 
 ## 9. Build order
 
-### Phase 0: Styled skeleton
-Get the whole app looking right with placeholder content, so every later phase is just wiring real data into existing UI. The existing login, auth and `/predict` flow keep working throughout.
+### Phase 0: Styled skeleton (done)
+Built lean: shared CSS classes instead of small components, one file per page, and empty placeholders instead of sample data. The existing login, auth and `/predict` flow still work.
 
-- [ ] **Theme:** visual tokens from §6 as CSS custom properties in `styles.scss`, a dark Material theme to match, Space Grotesk + JetBrains Mono fonts, and the starfield + nebula background
-- [ ] **Shell:** replace the current sidenav with the sidebar from the wireframe: brand, nav with icons and badges, model status card, user and log out
-- [ ] **Routes:** Overview, Globe, Classify, Data, Findings (all behind `authGuard`). Home becomes Overview. Restyle Login.
-- [ ] **Shared pieces:** glass panel style, stat tile, status dot, verdict badge (TRASH / NOT TRASH), section header (label + snapshot + UTC clock)
-- [ ] **Each page:** the wireframe layout with placeholder content (panels, tiles, tables, verdict area) in place and ready to wire up
-  - Globe: placeholder viewport where Cesium will go, with the overlay panels and the globe/chart toggle
-  - Data: placeholder table area where AG Grid will go, with the toolbar and filter chips
-  - Classify: keep the working form, restyled with the idle → classifying → result states
-- [ ] **States:** loading, empty and error styles defined once and used on every page
-- **Not in Phase 0:** Cesium, AG Grid, new API routes, model changes
+- [x] **Theme:** tokens in `src/styles/_tokens.scss`, starfield and basics in `_base.scss`, shared classes in `_components.scss`; dark Material theme; Space Grotesk + JetBrains Mono
+- [x] **Shell:** sidebar in `app.html` with nav, model status (`/ml/health`, checked on login), user and log out
+- [x] **Routes:** Overview, Globe, Classify, Data, Findings, Admin. Home became Overview, Predict became Classify. Login restyled.
+- [x] **Each page:** wireframe layout with placeholders. Globe and Data have dashed areas for Cesium and AG Grid. Classify keeps the working form and shows the raw model output (no verdict until the trained model is connected).
+- [x] **States:** `.placeholder` (empty) and `.placeholder.error`
+- Left for later phases: the stat-tile values, badges in the nav, the verdict style, the section header with snapshot info and UTC clock
 
-### Phase 1 onward
+### Phase 1 onward (app first, training as a team)
 
-1. **Profile the data** (ask before downloading)
-   - [ ] Download CelesTrak SATCAT CSV once (local only, not committed)
-   - [ ] Counts: in orbit, by type, by operational status, UNK, unknown-status payloads
-   - [ ] Confirm column names and `OPS_STATUS_CODE` coverage
-2. **Model**
-   - [ ] Definition C labels, in-orbit filter, launch-grouped split
-   - [ ] Random vs. grouped split comparison, baseline, per-kind recall
+1. **Profile the data** (done)
+   - [x] Downloaded CelesTrak SATCAT once; frozen as `ml/data/satcat-2026-11-03.csv`
+   - [x] Counts by orbit, type, status, unknowns (see §4)
+   - [x] Confirmed column names and `OPS_STATUS_CODE` coverage
+2. **Data layer**
+   - [ ] Shared trash definition file in `shared/`
+   - [ ] Mongo `objects`, `snapshots`, `classifications`
+   - [ ] Background pull job (SATCAT + 4 GP groups) and admin endpoints
+3. **Data page:** AG Grid client-side row model + pagination, filters, search; catalog labels (prediction columns appear once there's a model)
+4. **Overview page:** summary endpoint + tiles from catalog labels
+5. **Globe page:** Cesium (lazy), satellite.js worker, layers, Kessler mode, scatter toggle; colored by catalog label until there's a model
+6. **Classify page:** catalog pick fills the inputs and shows the catalog label
+7. **Model (team session)**
+   - [ ] Decide the items in §4 "For the team training session"
+   - [ ] Definition C labels, in-orbit filter, launch-grouped split; random vs. grouped comparison, baseline, per-kind recall
    - [ ] Write `report.json`; load the model in Flask; named-field `/predict`
-3. **Data layer**
-   - [ ] Mongo `objects` + `catalog_snapshots` (+ `models` if option 2)
-   - [ ] Pull job (SATCAT + 4 GP groups) and admin endpoint
-   - [ ] Batch-score all in-orbit objects
-4. **Data page:** AG Grid infinite row model + pagination, filters, search
-5. **Classify page:** restyle + catalog pick + catalog-vs-prediction check
-6. **Findings page:** driven by `report.json`
-7. **Overview page:** summary endpoint + tiles + recent classifications
-8. **Globe page:** Cesium (lazy), satellite.js worker, layers, Kessler mode, scatter toggle
+   - [ ] Flask `/predict/batch` + `/model/info`; batch-score all in-orbit objects
+8. **Wire predictions in:** verdicts on Classify, prediction columns on Data, Findings from `report.json`, globe colors by prediction
 9. **Polish:** states, warm-up, accessibility, README, tests, demo run-through
 
 ---
 
 ## 10. Open questions
 
-- [ ] **Training approach:** option 1, 2 or 3? Does the professor want to see it train?
+- [ ] Training items: see §4 "For the team training session"
 - [ ] Quirky touches B and E: yes or no?
-- [ ] Deploy target: confirm Heroku, and whether Mongo is on Atlas
+- [ ] Deploy target: confirm Heroku (`backend/.env.example` already points at MongoDB Atlas)
 - [ ] How "recent classifications" are stored (per user? global?)
-- [ ] Real per-prediction explanations for "what pushed the verdict" (SHAP or tree contributions), or drop that panel
-- [ ] Whether CelesTrak's `OPS_STATUS_CODE` is complete enough for definition C (answered by step 1)
+- [ ] GP format: JSON (OMM) vs. TLE, depending on `satellite.js` support
 
 ---
 
