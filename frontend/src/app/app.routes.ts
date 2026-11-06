@@ -4,7 +4,6 @@ import { Admin } from './pages/admin/admin';
 import { Classify } from './pages/classify/classify';
 import { Data } from './pages/data/data';
 import { Findings } from './pages/findings/findings';
-import { Globe } from './pages/globe/globe';
 import { Login } from './pages/login/login';
 import { Overview } from './pages/overview/overview';
 
@@ -12,7 +11,8 @@ import { Overview } from './pages/overview/overview';
 export const routes: Routes = [
   { path: '', component: Login, pathMatch: 'full', canActivate: [guestGuard] },
   { path: 'overview', component: Overview, canActivate: [authGuard] },
-  { path: 'globe', component: Globe, canActivate: [authGuard] },
+  // Lazy-loaded so Cesium (several MB) only downloads when someone opens the globe.
+  { path: 'globe', loadComponent: () => import('./pages/globe/globe').then((m) => m.Globe), canActivate: [authGuard] },
   { path: 'classify', component: Classify, canActivate: [authGuard] },
   { path: 'data', component: Data, canActivate: [authGuard] },
   { path: 'findings', component: Findings, canActivate: [authGuard] },
