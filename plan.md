@@ -6,9 +6,9 @@ A web app that classifies objects in Earth orbit as **TRASH** or **NOT TRASH** f
 
 | | |
 |---|---|
-| **Done** | Phase 0 styled skeleton · data profiled · training snapshot frozen in the repo |
-| **Next** | Backend (Forrest): step 2a, seed the catalog and serve it (§9). Frontend: Globe is wired up and waiting on `/objects/orbits` (§5 contract). |
-| **Waiting on** | OK for new backend packages (`csv-parse`, `compression`) · who runs the seed on the shared database |
+| **Done** | Phase 0 styled skeleton · data profiled · training snapshot frozen in the repo · step 2a code: seed, `/objects*`, `/summary`, backend tests |
+| **Next** | Run the seed on the shared database (step 2a, last item). Backend (Forrest): step 2b, live pull and globe positions. Frontend: `/objects/orbits` exists and returns `[]` until the first pull. |
+| **Waiting on** | Team OK for the packages step 2a added (`csv-parse`, `compression`) · who runs the seed on the shared database |
 | **Later, as a team** | Training the model (§4, "For the team training session") |
 
 **How to read this plan:** §1–2 are the what and why. §3–6 are the design (data, model, API, frontend). §9 is the build checklist and points back to the design sections. The wireframes in §6 use **sample numbers**; real values come from the data.
@@ -109,6 +109,8 @@ Showing their data (or model predictions built from it) to a professor or classm
   owner, launchDate, launchSite, decayDate,
   perigee, apogee, inclination, period, rcs, dataStatus, orbitCenter, orbitType,
   inOrbit: true,                // not decayed + orbiting Earth
+  hasOrbitalValues: true,       // all 4 model inputs present; false = "no orbit data", never trained on or scored
+  regime: 'LEO',                // LEO | MEO | GEO | HEO from perigee/apogee (regimeFor in catalog.service.ts), null without them
   label: 'trash',               // the catalog's answer under the §4 rule: 'trash' | 'not_trash' | null (unknown)
   prediction: { isTrash, confidence, modelVersion, scoredAt },   // empty until there's a model
   disagrees: false,             // label != null && label != prediction
@@ -518,14 +520,14 @@ Built lean: shared CSS classes instead of small components, one file per page, a
 - [x] Counted by orbit, type, status and unknowns (§4)
 
 **2a. Seed the catalog and serve it** (design in §3, "Getting data in")
-- [ ] Add backend packages: `csv-parse`, `compression`, `@types/compression`
-- [ ] `shared/trash-definition.json`
-- [ ] Schemas: `space-object.model.ts` (`objects`) and `snapshot.model.ts`
-- [ ] `catalog.service.ts`: `parseSatcat` and `upsertObjects`
-- [ ] Seed: load the frozen snapshot, with the `--force` safety
-- [ ] Routes: `GET /objects`, `GET /objects/:noradId`, `GET /summary`
-- [ ] Jest tests for `parseSatcat`, one row per label case (debris, rocket body, dead / working / blank-status payload, UNK, decayed, no orbit values)
-- [ ] Run the seed once on the shared database (agree who runs it; it writes ~71k documents)
+- [x] Add backend packages: `csv-parse`, `compression`, `@types/compression`
+- [x] `shared/trash-definition.json`
+- [x] Schemas: `space-object.model.ts` (`objects`) and `snapshot.model.ts`
+- [x] `catalog.service.ts`: `parseSatcat` and `upsertObjects` (plus `importSatcat` and `recordSnapshot`, which the pull will reuse)
+- [x] Seed: load the frozen snapshot, with the `--force` safety. The admin step is skipped when `SEED_ADMIN_*` aren't set, so loading the catalog doesn't reset the admin password.
+- [x] Routes: `GET /objects`, `GET /objects/:noradId`, `GET /summary`, and `GET /objects/orbits` (returns `[]` until a pull)
+- [x] Jest tests for `parseSatcat`, one row per label case (debris, rocket body, dead / working / blank-status payload, UNK, decayed, no orbit values), plus the §4 counts from the frozen file
+- [ ] Run the seed once on the shared database (agree who runs it; it writes ~71k documents). Locally it took ~4 s; Atlas will be slower.
 
 **2b. Live pull and globe positions** (design in §3, "Pull")
 - [x] Install `satellite.js` and check the format: it reads JSON (OMM), so store that
