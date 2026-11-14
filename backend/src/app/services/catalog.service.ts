@@ -142,7 +142,9 @@ const rowReader = (row: SatcatRow, rowNumber: number) => {
         return null;
       }
       const date = new Date(`${value}T00:00:00Z`);
-      return ISO_DATE.test(value) && !Number.isNaN(date.getTime()) ? date : reject(column, 'a date (YYYY-MM-DD)');
+      return ISO_DATE.test(value) && !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+        ? date
+        : reject(column, 'a date (YYYY-MM-DD)');
     },
   };
 };
