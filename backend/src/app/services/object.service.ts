@@ -50,7 +50,9 @@ const cache = new Map<string, Promise<string>>();
 export const clearObjectCache = () => cache.clear();
 
 const cachedJson = async (name: string, build: () => Promise<unknown>): Promise<string> => {
-  const snapshot = await latestSnapshot();
+  const snapshot = await Snapshot.findOne({ status: { $in: ['done', 'failed'] } }, { _id: 1 })
+    .sort({ finishedAt: -1 })
+    .lean();
   const key = `${name}@${snapshot?._id ?? 'none'}`;
   let json = cache.get(key);
   if (!json) {
