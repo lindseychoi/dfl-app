@@ -95,7 +95,9 @@ Set these in `backend/.env` and `ml/.env`. Neither file is committed. `backend/.
 | `ML_URL` | backend | Where the ML service runs, `http://localhost:8000` by default |
 | `ML_API_KEY` | backend and ml | Shared key between the API and the ML service. Must match in both files. Leave it empty in both to turn the check off locally. |
 
-Running `make seed` again with the same email resets that admin's password.
+Running `make seed` again with the same email resets that admin's password. Leave `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` unset to skip the admin step.
+
+The seed also loads the catalog: the frozen snapshot `ml/data/satcat-2026-11-03.csv` (71,231 objects) goes into the `objects` collection, and the load is recorded in `snapshots`. If `objects` already has data, the seed skips the catalog so it can't roll a newer pull back to the Nov 3 file. To load it anyway, run `npm run seed -- --force` in `backend/`.
 
 ### Commands
 
@@ -108,7 +110,7 @@ Running `make seed` again with the same email resets that admin's password.
 | `make ml` | Run only the ML service, in Flask debug mode (reloads on change) |
 | `make build` | Build the backend and frontend |
 | `make test` | Run all three test suites |
-| `make seed` | Create or update the admin login, then run `seedData` |
+| `make seed` | Create or update the admin login, then load the catalog snapshot into Mongo (skipped if it's already there) |
 
 ## API
 
@@ -121,6 +123,10 @@ All routes are under `/api/v1`.
 | GET | `/auth/me` | Logged in |
 | GET | `/ml/health` | Logged in (checks the ML service) |
 | POST | `/ml/predict` | Logged in; body `{ "features": [1, 2.5, -3] }` |
+| GET | `/objects` | Logged in; in-orbit catalog objects for the Data grid (`?all=true` adds decayed). gzip + ETag. |
+| GET | `/objects/orbits` | Logged in; objects with CelesTrak GP elements for the Globe (empty until the first pull) |
+| GET | `/objects/:noradId` | Logged in; everything stored for one object |
+| GET | `/summary` | Logged in; Overview counts (labels, types, orbit regimes, latest snapshot) |
 
 The ML service itself has `GET /health` (public) and `POST /predict` (needs the API key) on http://localhost:8000. Its errors come back as `{ "detail": ... }`, which the API turns into its own error format.
 
@@ -160,7 +166,7 @@ For a second endpoint, add a blueprint in `ml/app/routers/` (copy `predict.py`, 
 make test
 ```
 
-The frontend has two unit tests and the ML service has six (health, predict, input validation, the API key check, and JSON errors for bad JSON and unknown routes). The backend has no automated tests yet.
+The frontend has two unit tests and the ML service has six (health, predict, input validation, the API key check, and JSON errors for bad JSON and unknown routes). The backend has 41 Jest tests for catalog parsing (`backend/src/app/services/catalog.service.spec.ts`): every trash-label case, in-orbit rules, typed values, refusing bad files, orbit regimes, and the plan's counts from the frozen snapshot. Backend specs sit next to the code as `*.spec.ts` and are left out of the build by `backend/tsconfig.build.json`.
 
 ## CI/CD and deployment
 

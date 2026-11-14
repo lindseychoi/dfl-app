@@ -1,0 +1,6 @@
+{
+  "definition": "Debris, rocket bodies and nonoperational payloads",
+  "trashTypes": ["DEB", "R/B"],
+  "deadPayloadStatus": ["-"],
+  "workingPayloadStatus": ["+", "P", "B", "S", "X"]
+}

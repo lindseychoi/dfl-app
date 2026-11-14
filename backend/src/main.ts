@@ -1,5 +1,6 @@
 /** Starts the API: connects to MongoDB, mounts /api/v1, and in production also serves the built Angular app. */
 import express from 'express';
+import compression from 'compression';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import mongoose from 'mongoose';
@@ -13,6 +14,8 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 // Middleware
+// gzip: the object list and globe positions are several MB of JSON, and gzip shrinks them by about 90%
+app.use(compression());
 app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
