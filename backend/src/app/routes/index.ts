@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { authenticate } from '../../middleware/auth';
 import { authRouter } from './auth.routes';
 import { mlRouter } from './ml.routes';
+import { objectRouter } from './object.routes';
+import { summaryRouter } from './summary.routes';
 
 export const apiRouter = Router();
 
@@ -13,6 +15,8 @@ apiRouter.get('/health', (_req, res) => {
 // Resource routes
 apiRouter.use('/auth', authRouter);
 apiRouter.use('/ml', authenticate, mlRouter);
+apiRouter.use('/objects', authenticate, objectRouter);
+apiRouter.use('/summary', authenticate, summaryRouter);
 
 // Mount new resource routers here, e.g.:
 // apiRouter.use('/items', authenticate, itemRouter);
