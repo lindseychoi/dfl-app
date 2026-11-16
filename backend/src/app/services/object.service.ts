@@ -86,23 +86,98 @@ export const listObjectsJson = (all: boolean) =>
     }));
   });
 
-/** GET /objects/orbits: objects with CelesTrak GP elements, in the shape the globe expects (plan.md §5). */
+// ---------------------------------------------------------------------------
+// Approximate orbits for unknowns
+// ---------------------------------------------------------------------------
+
+/** Earth's equatorial radius in km, as SGP4 uses it (WGS-72). */
+const EARTH_RADIUS_KM = 6378.135;
+
+/** A repeatable number in [0, 360) per object and angle, so an approximate dot stays put between page loads. */
+const angleFor = (noradId: number, salt: number) => {
+  let h = Math.imul(noradId ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(salt + 1, 0xc2b2ae35);
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x2c1b3c6d);
+  h ^= h >>> 12;
+  return ((h >>> 0) / 2 ** 32) * 360;
+};
+
+export interface ShapeOnly {
+  noradId: number;
+  name: string;
+  objectId: string | null;
+  perigee: number;
+  apogee: number;
+  inclination: number;
+  period: number;
+}
+
+/**
+ * GP elements built from the catalog's orbit shape alone, for objects CelesTrak has no position for.
+ * Height, shape, tilt and period are real (perigee, apogee, inclination, period). Which way the orbit faces
+ * and where the object is along it aren't in the catalog, so those three angles are made up, repeatably,
+ * from the NORAD ID. No drag, so the dot just circles its orbit.
+ */
+export const approximateElements = (o: ShapeOnly, epoch: Date) => {
+  const apogeeRadius = o.apogee + EARTH_RADIUS_KM;
+  const perigeeRadius = o.perigee + EARTH_RADIUS_KM;
+  return {
+    OBJECT_NAME: o.name,
+    OBJECT_ID: o.objectId ?? '',
+    // GP epochs are UTC without a zone
+    EPOCH: epoch.toISOString().replace('Z', ''),
+    MEAN_MOTION: 1440 / o.period,
+    ECCENTRICITY: (apogeeRadius - perigeeRadius) / (apogeeRadius + perigeeRadius),
+    INCLINATION: o.inclination,
+    RA_OF_ASC_NODE: angleFor(o.noradId, 0),
+    ARG_OF_PERICENTER: angleFor(o.noradId, 1),
+    MEAN_ANOMALY: angleFor(o.noradId, 2),
+    NORAD_CAT_ID: o.noradId,
+    ELEMENT_SET_NO: 999,
+    BSTAR: 0,
+    MEAN_MOTION_DOT: 0,
+    MEAN_MOTION_DDOT: 0,
+  };
+};
+
+/**
+ * GET /objects/orbits: objects with CelesTrak GP elements, in the shape the globe expects (plan.md §5),
+ * plus unknowns that have no public position, placed approximately (`group: 'approximate'`).
+ */
 export const listOrbitsJson = () =>
   cachedJson('orbits', async () => {
-    const docs = await SpaceObject.find(
-      { orbit: { $ne: null } },
-      { _id: 0, noradId: 1, name: 1, label: 1, prediction: 1, orbit: 1 }
-    )
-      .sort({ noradId: 1 })
-      .lean();
-    return docs.map((doc) => ({
-      noradId: doc.noradId,
-      name: doc.name,
-      group: doc.orbit!.group,
-      label: doc.label ?? null,
-      prediction: publicPrediction(doc.prediction),
-      elements: doc.orbit!.elements,
-    }));
+    const [docs, unknowns, snapshot] = await Promise.all([
+      SpaceObject.find({ orbit: { $ne: null } }, { _id: 0, noradId: 1, name: 1, label: 1, prediction: 1, orbit: 1 })
+        .sort({ noradId: 1 })
+        .lean(),
+      SpaceObject.find(
+        { inOrbit: true, label: null, hasOrbitalValues: true, orbit: null },
+        { _id: 0, noradId: 1, name: 1, objectId: 1, prediction: 1, perigee: 1, apogee: 1, inclination: 1, period: 1 }
+      )
+        .sort({ noradId: 1 })
+        .lean(),
+      latestSnapshot(),
+    ]);
+    // Approximate dots start from the catalog's date; without drag the date only shifts where they are on their orbit
+    const epoch = snapshot?.dataAsOf ?? new Date();
+    return [
+      ...docs.map((doc) => ({
+        noradId: doc.noradId,
+        name: doc.name,
+        group: doc.orbit!.group,
+        label: doc.label ?? null,
+        prediction: publicPrediction(doc.prediction),
+        elements: doc.orbit!.elements,
+      })),
+      ...unknowns.map((doc) => ({
+        noradId: doc.noradId,
+        name: doc.name,
+        group: 'approximate',
+        label: null,
+        prediction: publicPrediction(doc.prediction),
+        elements: approximateElements(doc as ShapeOnly, epoch),
+      })),
+    ];
   });
 
 /** GET /objects/:noradId: everything stored for one object, or a 404. */

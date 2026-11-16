@@ -228,6 +228,13 @@ export class Data {
       cellClass: (p) => `verdict-${p.value ?? 'unknown'}`,
     },
     { field: 'type', headerName: 'Type', width: 130, valueFormatter: (p) => TYPES[p.value] ?? p.value },
+    // Type and status are what the conclusion is worked out from (shared/trash-definition.json)
+    {
+      field: 'opsStatus',
+      headerName: 'Status',
+      width: 160,
+      valueFormatter: (p) => (p.value === null ? '—' : (STATUSES[p.value] ?? p.value)),
+    },
     // The model's four inputs (plan.md §4), next to the answer they predict
     { field: 'perigee', headerName: 'Perigee km', width: 120, cellClass: 'mono', valueFormatter: number(0) },
     { field: 'apogee', headerName: 'Apogee km', width: 120, cellClass: 'mono', valueFormatter: number(0) },
@@ -235,12 +242,6 @@ export class Data {
     { field: 'period', headerName: 'Period min', width: 120, cellClass: 'mono', valueFormatter: number(1) },
     { field: 'name', headerName: 'Name', flex: 2, minWidth: 200, getQuickFilterText: searched },
     { field: 'objectId', headerName: 'Launch', width: 120, cellClass: 'mono', getQuickFilterText: searched },
-    {
-      field: 'opsStatus',
-      headerName: 'Status',
-      width: 160,
-      valueFormatter: (p) => (p.value === null ? '—' : (STATUSES[p.value] ?? p.value)),
-    },
     { field: 'regime', headerName: 'Orbit', width: 90, valueFormatter: (p) => p.value ?? '—' },
     {
       colId: 'model',

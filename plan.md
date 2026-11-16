@@ -45,7 +45,7 @@ The demo has to:
 | Look | First mockup's style (dark, starfield, glass, cyan/violet glow), **with more detail, not less** |
 | Layout | Keep the **sidebar** and panels |
 | Mockup improvements | All five: real content, richer verdict, fuller sidebar, finer detail, domain-specific wording |
-| Globe | **Real positions** from CelesTrak GP groups (active satellites + 3 debris events) |
+| Globe | **Real positions** from CelesTrak GP groups (active satellites + 3 debris events). Unknowns, which have none, are **approximated** from their orbit shape and labeled as such (§6, Globe notes). |
 | Chart | **Altitude × inclination** scatter of all in-orbit objects, as a **toggle on the Globe page** |
 | Grid | AG Grid, **loaded once in the browser** with pagination (no server-side paging) |
 
@@ -408,7 +408,8 @@ Active item: cyan gradient background + 2px cyan left bar. The Data badge shows 
 - **Layers are by verdict** (the same split as the colors), not by CelesTrak GP group: the groups were a download detail, "active" was almost all not trash, and Cosmos 2251 / Iridium 33 are one event. The group still shows on the object card as its source.
 - **Starlink toggle:** Starlink is over half the points; hiding it makes the rest readable.
 - **Kessler mode:** dims everything that isn't trash.
-- **Coverage gap:** CelesTrak's GP groups cover the active satellites and 3 debris events, so ~13,600 in-orbit trash objects (most debris, all rocket bodies, dead satellites) have no position. The globe shows ~14% trash against 46% in the catalog. Say so on the page, and look for more element sources.
+- **Coverage gap:** CelesTrak's GP groups cover the active satellites and 3 debris events, so ~13,600 in-orbit trash objects (most debris, all rocket bodies, dead satellites) have no position. The globe shows ~14% trash against 46% in the catalog. CelesTrak has no bulk file for the rest: its Special Data Request form allows 100 objects per request and 10 requests a day, and it points bulk users to Space-Track.
+- **Unknowns are approximated** (decided Nov 15): almost none have a public position (5 of 1,492), so `/objects/orbits` adds the 1,447 with all four orbital values as `group: 'approximate'`. Each is placed on an orbit built from its catalog perigee, apogee, inclination and period; the three angles the catalog doesn't have (orbit orientation and position along it) are made up from the NORAD ID, so a dot doesn't move between loads. Computed per request, never stored. A note under the globe says so.
 - **Alt × inclination chart:** every in-orbit object, perigee altitude (log scale) vs. inclination, with labeled clusters (sun-synchronous debris band, GEO belt, navigation MEO).
 
 **Classify**
@@ -560,7 +561,8 @@ Built lean: shared CSS classes instead of small components, one file per page, a
 - [x] Data wiring: `CatalogService.orbits()`, the `OrbitObject` type, positions computed in a web worker every 5 seconds
 - [x] Points colored by prediction, else catalog label; layer toggles, Kessler mode, click to select
 - [x] Layers by verdict (trash / not trash / unknown) plus a Starlink toggle, instead of by GP group (Nov 15)
-- [ ] Coverage note on the page, and more element sources for the missing trash (see the wireframe notes above)
+- [x] Unknowns placed approximately from their orbit shape, with a note under the globe (Nov 15)
+- [ ] Coverage note for the missing trash on the page (see the wireframe notes above)
 - [x] Empty and error states ("No positions yet" until the first pull)
 - [x] Motion: a 2.5 s fly-in on open, then one slow turn every two minutes that pauses during drag / zoom and resumes after 4 s idle (both off with "reduce motion")
 - [x] `/objects/orbits` route (step 2a)

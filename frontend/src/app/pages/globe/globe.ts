@@ -22,6 +22,7 @@ const SOURCES: Record<OrbitGroup, string> = {
   'fengyun-1c': 'Fengyun-1C debris (2007 anti-satellite test)',
   'cosmos-2251': 'Cosmos 2251 debris (2009 collision)',
   'iridium-33': 'Iridium 33 debris (2009 collision)',
+  approximate: 'Approximate position',
 };
 
 /** The layers: one per verdict, the same split as the point colors. */
@@ -115,7 +116,9 @@ const isStarlink = (o: OrbitObject) => o.name.startsWith('STARLINK');
           <dt>Catalog</dt><dd>{{ object.label === null ? 'Unknown' : object.label === 'trash' ? 'Trash' : 'Not trash' }}</dd>
           <dt>Model</dt>
           <dd>{{ object.prediction ? (object.prediction.isTrash ? 'Trash' : 'Not trash') : 'No model yet' }}</dd>
-          <dt>Elements as of</dt><dd>{{ object.elements.EPOCH }}</dd>
+          @if (object.group !== 'approximate') {
+            <dt>Elements as of</dt><dd>{{ object.elements.EPOCH }}</dd>
+          }
         </dl>
       } @else {
         <h2>Selected object</h2>
@@ -124,7 +127,11 @@ const isStarlink = (o: OrbitObject) => o.name.startsWith('STARLINK');
     </section>
 
     @if (status() === 'ready') {
-      <p class="dim footer">Showing {{ objects().length }} objects with public CelesTrak elements</p>
+      <p class="dim footer">
+        Showing {{ objects().length.toLocaleString() }} objects. Positions come from CelesTrak, except for unknown
+        objects: their positions aren't published either, so they're approximated from their orbit's height, shape and
+        tilt in the catalog.
+      </p>
     }
   `,
   styles: `
@@ -232,7 +239,9 @@ const isStarlink = (o: OrbitObject) => o.name.startsWith('STARLINK');
       position: absolute;
       left: 20px;
       bottom: 12px;
+      max-width: 720px;
       margin: 0;
+      line-height: 1.5;
     }
     @media (max-width: 800px) {
       .controls,
