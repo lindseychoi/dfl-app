@@ -6,9 +6,9 @@ A web app that classifies objects in Earth orbit as **TRASH** or **NOT TRASH** f
 
 | | |
 |---|---|
-| **Done** | Phase 0 styled skeleton · data profiled · training snapshot frozen in the repo · step 2a code: seed, `/objects*`, `/summary`, backend tests |
-| **Next** | Run the seed on the shared database (step 2a, last item). Backend (Forrest): step 2b, live pull and globe positions. Frontend: `/objects/orbits` exists and returns `[]` until the first pull. |
-| **Waiting on** | Team OK for the packages step 2a added (`csv-parse`, `compression`) · who runs the seed on the shared database |
+| **Done** | Phase 0 styled skeleton · data profiled · training snapshot frozen in the repo · step 2a: seed, `/objects*`, `/summary`, backend tests, shared database seeded · frozen GP elements, so the globe has positions |
+| **Next** | Backend (Forrest): step 2b, the live pull. Frontend: the Data page (step 3) and Overview (step 4), since `/objects` and `/summary` exist. |
+| **Waiting on** | Nothing for the frontend |
 | **Later, as a team** | Training the model (§4, "For the team training session") |
 
 **How to read this plan:** §1–2 are the what and why. §3–6 are the design (data, model, API, frontend). §9 is the build checklist and points back to the design sections. The wireframes in §6 use **sample numbers**; real values come from the data.
@@ -144,7 +144,7 @@ Both paths use the same code in `backend/src/app/services/catalog.service.ts`, s
 
 **Seed** (`npm run seed` in `backend/`): loads the frozen snapshot → `parseSatcat` → `upsertObjects` → writes a snapshot record ("seed: satcat-2026-11-03.csv").
 - **Shared-database safety:** if `objects` already has data, the seed skips the catalog unless run with `--force`, so a re-run can't roll everyone back to the Nov 3 file after a newer pull.
-- No globe positions: the frozen CSV has none. Those come from the first pull.
+- **Globe positions:** the frozen CSV has none, so the seed also loads GP elements frozen in `ml/data/gp-2026-11-15/` (the 4 groups, downloaded once from CelesTrak on Nov 15). It records them as an `orbits` snapshot, so Overview's "catalog as of" date still shows the SATCAT's date. Elements drift by kilometers a day, so refresh them with a pull before the demo.
 
 **Pull** (admin "Pull latest catalog" button), `pullCatalog()`:
 ```
@@ -261,7 +261,7 @@ Training uses in-orbit objects only: not decayed, orbit center Earth, with all 4
 | GET | `/admin/catalog/pulls/:id` | Admin only. Pull progress and counts |
 
 ### Contract: `GET /api/v1/objects/orbits` (used by the Globe)
-The frontend is already built against this shape (`frontend/src/app/models/orbit.model.ts`). Until the route exists, the Globe shows "No positions yet" on a 404.
+The frontend is built against this shape (`frontend/src/app/models/orbit.model.ts`). The route returns `[]` until the first pull, and the Globe shows "No positions yet" until then.
 
 Returns an array with one entry per object that has GP data:
 ```json
@@ -395,16 +395,20 @@ Active item: cyan gradient background + 2px cyan left bar. The Data badge shows 
 │ ┌ View ──────────────────┐                ┌ ENVISAT ───── TRASH ┐  │
 │ │[Globe][Alt × incl.]    │                │ NORAD 27386·2002-009A│  │
 │ │Layers                  │   (Cesium      │ ESA EO satellite,    │  │
-│ │☑ Active sats   9,640   │    globe or    │ contact lost 2012.   │  │
-│ │☑ Fengyun-1C    2,610   │    scatter     │ Type  Payload·dead   │  │
-│ │☑ Cosmos 2251   1,180   │    chart)      │ Conf. 96%            │  │
-│ │☑ Iridium 33      412   │                │ 764×766 km · 98.2°   │  │
-│ │[Kessler mode   ○━ ]    │                │ ✓ Matches catalog    │  │
-│ │● Trash  ● Not trash    │                │[Classify this][Data] │  │
+│ │☑ ● Trash       2,682   │    globe or    │ contact lost 2012.   │  │
+│ │☑ ● Not trash  16,804   │    scatter     │ Type  Payload·dead   │  │
+│ │☑ ● Unknown         5   │    chart)      │ Conf. 96%            │  │
+│ │☑ Starlink     11,161   │                │ 764×766 km · 98.2°   │  │
+│ │☐ Kessler mode          │                │ ✓ Matches catalog    │  │
+│ │Red clusters: Fengyun-1C│                │[Classify this][Data] │  │
+│ │& 2009 collision debris │                │                      │  │
 │ └────────────────────────┘                └──────────────────────┘  │
 │ Showing N objects with public CelesTrak elements · as of …          │
 ```
+- **Layers are by verdict** (the same split as the colors), not by CelesTrak GP group: the groups were a download detail, "active" was almost all not trash, and Cosmos 2251 / Iridium 33 are one event. The group still shows on the object card as its source.
+- **Starlink toggle:** Starlink is over half the points; hiding it makes the rest readable.
 - **Kessler mode:** dims everything that isn't trash.
+- **Coverage gap:** CelesTrak's GP groups cover the active satellites and 3 debris events, so ~13,600 in-orbit trash objects (most debris, all rocket bodies, dead satellites) have no position. The globe shows ~14% trash against 46% in the catalog. Say so on the page, and look for more element sources.
 - **Alt × inclination chart:** every in-orbit object, perigee altitude (log scale) vs. inclination, with labeled clusters (sun-synchronous debris band, GEO belt, navigation MEO).
 
 **Classify**
@@ -527,25 +531,40 @@ Built lean: shared CSS classes instead of small components, one file per page, a
 - [x] Seed: load the frozen snapshot, with the `--force` safety. The admin step is skipped when `SEED_ADMIN_*` aren't set, so loading the catalog doesn't reset the admin password.
 - [x] Routes: `GET /objects`, `GET /objects/:noradId`, `GET /summary`, and `GET /objects/orbits` (returns `[]` until a pull)
 - [x] Jest tests for `parseSatcat`, one row per label case (debris, rocket body, dead / working / blank-status payload, UNK, decayed, no orbit values), plus the §4 counts from the frozen file
-- [ ] Run the seed once on the shared database (agree who runs it; it writes ~71k documents). Locally it took ~4 s; Atlas will be slower.
+- [x] Run the seed once on the shared database (Nov 15: 71,231 objects, plus positions for 19,491 from the frozen GP elements)
 
 **2b. Live pull and globe positions** (design in §3, "Pull")
 - [x] Install `satellite.js` and check the format: it reads JSON (OMM), so store that
+- [x] Frozen GP elements for the globe until the pull exists: `ml/data/gp-2026-11-15/`, loaded by the seed. `parseGp` and `applyOrbits` in `catalog.service.ts` are written for the pull to reuse.
 - [ ] `pullCatalog()`: SATCAT + 4 GP groups, in the background, with the 2-hour guard
 - [ ] Admin routes: `POST /admin/catalog/pull`, `GET /admin/catalog/pulls/:id`
+- [ ] Handle a pull that dies mid-run: its snapshot stays `running` forever, which the 2-hour guard has to ignore or clean up
+- [ ] Track which objects actually changed, so scoring can find "new or changed" ones. `updatedAt` changes on every load, so it can't tell.
+- [ ] Make `/summary`'s snapshot date use the same rule as the list cache. The cache refreshes after a failed load too, so after a failed pull Overview can show an older date than the Data grid's data.
 - [ ] Run one pull so the globe has positions
 
-**3. Data page:** AG Grid with filters and search, showing catalog labels (prediction columns appear once there's a model)
+**3. Data page**
+- [x] AG Grid (lazy-loaded route), every in-orbit object from `/objects`, sort and 50-row pages, themed from the tokens
+- [x] Search by name, NORAD ID or launch; filter chips with counts (All, Trash, Not trash, Model disagrees, Unknown). The chip is in the URL (`/data?filter=unknown`) so other pages can link to a view.
+- [x] Model and confidence columns hidden until objects have predictions; "Model disagrees" disabled until then
+- [ ] Row actions: show on globe, open in Classify
+- [ ] CSV export, admin "Pull latest catalog" button (needs step 2b)
 
-**4. Overview page:** tiles from `/summary`
+**4. Overview page**
+- [x] Tiles from `/summary`: in orbit, trash share, unknown; each links to its Data filter. Balanced accuracy waits for the model.
+- [ ] Trash share by orbit bars (the data is already in `/summary`)
+- [ ] "N new since model v1" line, Recent classifications (need the model)
 
 **5. Globe page**
 - [x] Cesium (lazy-loaded), stylized: dark globe, cyan coastline outlines, a very faint lat/long grid, edge glow, transparent background. Coastlines are Natural Earth 1:110m (public domain, 140 KB) in `frontend/public/data/coastlines.json`. No account, token or credits needed (the Cesium logo is hidden).
 - [x] Data wiring: `CatalogService.orbits()`, the `OrbitObject` type, positions computed in a web worker every 5 seconds
 - [x] Points colored by prediction, else catalog label; layer toggles, Kessler mode, click to select
-- [x] Empty and error states ("No positions yet" until the route exists)
+- [x] Layers by verdict (trash / not trash / unknown) plus a Starlink toggle, instead of by GP group (Nov 15)
+- [ ] Coverage note on the page, and more element sources for the missing trash (see the wireframe notes above)
+- [x] Empty and error states ("No positions yet" until the first pull)
 - [x] Motion: a 2.5 s fly-in on open, then one slow turn every two minutes that pauses during drag / zoom and resumes after 4 s idle (both off with "reduce motion")
-- [ ] Shows real objects once Forrest's `/objects/orbits` route and a pull exist
+- [x] `/objects/orbits` route (step 2a)
+- [x] Real objects: the seed loaded positions for 19,491 objects (Nov 15)
 - [ ] Once there's data: smoother satellite motion (update every second instead of every 5) and the selected object's orbit drawn as a faint ring
 - [ ] Altitude × inclination chart (needs `/objects/scatter`)
 
@@ -569,6 +588,8 @@ Built lean: shared CSS classes instead of small components, one file per page, a
 - [ ] Quirky touches B and E: yes or no?
 - [ ] Deploy target: confirm Heroku (`backend/.env.example` already points at MongoDB Atlas)
 - [ ] "Recent classifications": per user or for the whole team?
+- [ ] Should a live pull reject the whole SATCAT file over one bad row? Right for the seed, but for a pull it means one malformed row from CelesTrak blocks every update.
+- [ ] Should `resources/` (course report, course overview PDF, deliverable drafts) be in the repo? It's tracked and not in `.gitignore`.
 
 ---
 

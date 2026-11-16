@@ -16,16 +16,28 @@ import {
 import { OrbitGroup, OrbitObject } from '../../models/orbit.model';
 import { CatalogService } from '../../services/catalog.service';
 
-const GROUPS: { id: OrbitGroup; name: string }[] = [
-  { id: 'active', name: 'Active satellites' },
-  { id: 'fengyun-1c', name: 'Fengyun-1C debris' },
-  { id: 'cosmos-2251', name: 'Cosmos 2251 debris' },
-  { id: 'iridium-33', name: 'Iridium 33 debris' },
+/** Where an object's elements came from: CelesTrak's GP groups, shown on the selected object's card. */
+const SOURCES: Record<OrbitGroup, string> = {
+  active: 'Active satellites',
+  'fengyun-1c': 'Fengyun-1C debris (2007 anti-satellite test)',
+  'cosmos-2251': 'Cosmos 2251 debris (2009 collision)',
+  'iridium-33': 'Iridium 33 debris (2009 collision)',
+};
+
+/** The layers: one per verdict, the same split as the point colors. */
+type Verdict = 'trash' | 'not_trash' | 'unknown';
+const LAYERS: { id: Verdict; name: string }[] = [
+  { id: 'trash', name: 'Trash' },
+  { id: 'not_trash', name: 'Not trash' },
+  { id: 'unknown', name: 'Unknown' },
 ];
 // The same colors as the --trash, --ok and --violet-light tokens; Cesium needs them as values.
 const TRASH = Color.fromCssColorString('#ff4d6d');
 const NOT_TRASH = Color.fromCssColorString('#34e0a1');
 const UNKNOWN = Color.fromCssColorString('#c9b8ff');
+// ~19k points, most of them in low orbit: small and see-through, so the globe and coastlines show through the swarm
+const POINT_SIZE = 3;
+const POINT_ALPHA = 0.55;
 const GLOBE = Color.fromCssColorString('#060c1a');
 const GRID = Color.fromCssColorString('#4cc9f0');
 const REFRESH_MS = 5000;
@@ -46,6 +58,14 @@ interface Coastlines {
 /** The model's verdict when there is one, otherwise the catalog's label. null means unknown. */
 const isTrash = (o: OrbitObject) => o.prediction?.isTrash ?? (o.label === null ? null : o.label === 'trash');
 
+const verdictOf = (o: OrbitObject): Verdict => {
+  const trash = isTrash(o);
+  return trash === null ? 'unknown' : trash ? 'trash' : 'not_trash';
+};
+
+/** Starlink is over half the points and hides everything under it, so it gets its own toggle. */
+const isStarlink = (o: OrbitObject) => o.name.startsWith('STARLINK');
+
 /** The 3D globe (or the altitude × inclination chart), with layer controls and the selected object. */
 @Component({
   selector: 'app-globe',
@@ -65,19 +85,25 @@ const isTrash = (o: OrbitObject) => o.prediction?.isTrash ?? (o.label === null ?
         <button type="button" class="chip" [class.active]="view() === 'chart'" (click)="view.set('chart')">Alt × inclination</button>
       </div>
       <span class="dim">Layers</span>
-      @for (group of groups(); track group.id) {
+      @for (layer of layers(); track layer.id) {
         <label class="layer">
-          <input type="checkbox" [checked]="shown().has(group.id)" (change)="toggle(group.id)" />
-          {{ group.name }} <span class="dim count">{{ group.count }}</span>
+          <input type="checkbox" [checked]="shown().has(layer.id)" (change)="toggle(layer.id)" />
+          <i class="swatch" [class]="layer.id"></i>{{ layer.name }}
+          <span class="dim count">{{ layer.count.toLocaleString() }}</span>
         </label>
       }
       <label class="layer">
-        <input type="checkbox" [checked]="kessler()" (change)="kessler.set(!kessler())" />
-        Kessler mode <span class="dim">(show only trash)</span>
+        <input type="checkbox" [checked]="starlink()" (change)="starlink.set(!starlink())" />
+        Starlink <span class="dim count">{{ starlinkCount().toLocaleString() }}</span>
       </label>
-      <div class="legend dim">
-        <span><i class="trash"></i>Trash</span><span><i class="ok"></i>Not trash</span><span><i class="unknown"></i>Unknown</span>
-      </div>
+      <label class="layer">
+        <input type="checkbox" [checked]="kessler()" (change)="kessler.set(!kessler())" />
+        Kessler mode <span class="dim">(fade all but trash)</span>
+      </label>
+      <p class="dim note">
+        The red clusters are debris from China's 2007 Fengyun-1C anti-satellite test and the 2009 collision between
+        Iridium 33 and Cosmos 2251.
+      </p>
     </section>
 
     <section class="panel selected">
@@ -85,7 +111,7 @@ const isTrash = (o: OrbitObject) => o.prediction?.isTrash ?? (o.label === null ?
         <h2>{{ object.name }}</h2>
         <dl>
           <dt>NORAD ID</dt><dd>{{ object.noradId }}</dd>
-          <dt>Layer</dt><dd>{{ groupName(object.group) }}</dd>
+          <dt>Source</dt><dd>{{ source(object.group) }}</dd>
           <dt>Catalog</dt><dd>{{ object.label === null ? 'Unknown' : object.label === 'trash' ? 'Trash' : 'Not trash' }}</dd>
           <dt>Model</dt>
           <dd>{{ object.prediction ? (object.prediction.isTrash ? 'Trash' : 'Not trash') : 'No model yet' }}</dd>
@@ -170,25 +196,24 @@ const isTrash = (o: OrbitObject) => o.prediction?.isTrash ?? (o.label === null ?
     input {
       accent-color: var(--cyan);
     }
-    .legend {
-      display: flex;
-      gap: 12px;
-    }
-    .legend i {
-      display: inline-block;
+    .swatch {
       width: 8px;
       height: 8px;
-      margin-right: 6px;
       border-radius: 50%;
     }
-    .legend .trash {
+    .swatch.trash {
       background: var(--trash);
     }
-    .legend .ok {
+    .swatch.not_trash {
       background: var(--ok);
     }
-    .legend .unknown {
+    .swatch.unknown {
       background: var(--violet-light);
+    }
+    .note {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.5;
     }
     dl {
       display: grid;
@@ -229,15 +254,17 @@ export class Globe {
 
   protected readonly view = signal<'globe' | 'chart'>('globe');
   protected readonly kessler = signal(false);
-  protected readonly shown = signal(new Set(GROUPS.map((g) => g.id)));
+  protected readonly shown = signal(new Set(LAYERS.map((l) => l.id)));
+  protected readonly starlink = signal(true);
   protected readonly selected = signal<OrbitObject | null>(null);
   protected readonly objects = signal<OrbitObject[]>([]);
   protected readonly status = signal<'loading' | 'ready' | 'empty' | 'error'>('loading');
   protected readonly error = signal('');
 
-  protected readonly groups = computed(() =>
-    GROUPS.map((g) => ({ ...g, count: this.objects().filter((o) => o.group === g.id).length })),
+  protected readonly layers = computed(() =>
+    LAYERS.map((l) => ({ ...l, count: this.objects().filter((o) => verdictOf(o) === l.id).length })),
   );
+  protected readonly starlinkCount = computed(() => this.objects().filter(isStarlink).length);
   protected readonly statusText = computed(
     () =>
       ({
@@ -348,7 +375,7 @@ export class Globe {
         next: (objects) => {
           this.objects.set(objects);
           this.status.set(objects.length ? 'ready' : 'empty');
-          this.points = objects.map((object) => collection.add({ id: object, pixelSize: 4, show: false }));
+          this.points = objects.map((object) => collection.add({ id: object, pixelSize: POINT_SIZE, show: false }));
           this.restyle();
           worker.postMessage({ elements: objects.map((o) => o.elements), time: Date.now() });
           timer = setInterval(() => worker.postMessage({ time: Date.now() }), REFRESH_MS);
@@ -373,23 +400,24 @@ export class Globe {
     // Layers and Kessler mode only change colors and visibility; positions stay put.
     effect(() => {
       this.shown();
+      this.starlink();
       this.kessler();
       this.restyle();
     });
   }
 
-  protected toggle(group: OrbitGroup) {
+  protected toggle(layer: Verdict) {
     this.shown.update((shown) => {
       const next = new Set(shown);
-      if (!next.delete(group)) {
-        next.add(group);
+      if (!next.delete(layer)) {
+        next.add(layer);
       }
       return next;
     });
   }
 
-  protected groupName(group: OrbitGroup) {
-    return GROUPS.find((g) => g.id === group)?.name ?? group;
+  protected source(group: OrbitGroup) {
+    return SOURCES[group] ?? group;
   }
 
   /** Moves each point to its new position. NaN means SGP4 couldn't place it, so it stays hidden. */
@@ -408,13 +436,14 @@ export class Globe {
       this.placed = Uint8Array.from(this.points, (_, i) => (Number.isNaN(positions[i * 3]) ? 0 : 1));
     }
     const shown = this.shown();
+    const starlink = this.starlink();
     const kessler = this.kessler();
     this.points.forEach((point, i) => {
       const object: OrbitObject = point.id;
-      const trash = isTrash(object);
-      const color = trash === null ? UNKNOWN : trash ? TRASH : NOT_TRASH;
-      point.color = kessler && !trash ? color.withAlpha(0.08) : color;
-      point.show = this.placed[i] === 1 && shown.has(object.group);
+      const verdict = verdictOf(object);
+      const color = verdict === 'unknown' ? UNKNOWN : verdict === 'trash' ? TRASH : NOT_TRASH;
+      point.color = color.withAlpha(kessler && verdict !== 'trash' ? 0.08 : POINT_ALPHA);
+      point.show = this.placed[i] === 1 && shown.has(verdict) && (starlink || !isStarlink(object));
     });
   }
 }

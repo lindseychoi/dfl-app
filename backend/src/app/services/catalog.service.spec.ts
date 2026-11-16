@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { CatalogFields } from '../models/space-object.model';
-import { parseSatcat, regimeFor } from './catalog.service';
+import { isOrbitGroup, parseGp, parseSatcat, regimeFor } from './catalog.service';
 
 const COLUMNS = [
   'OBJECT_NAME',
@@ -245,5 +245,67 @@ describe('the frozen snapshot, satcat-2026-11-03.csv', () => {
 
   it('groups Fengyun-1C debris into one launch group', () => {
     expect(inOrbit.filter((d) => d.launchGroup === '1999-025')).toHaveLength(2_316);
+  });
+});
+
+/** ENVISAT as a CelesTrak GP record (JSON / OMM). Each test overrides what it's about. */
+const ENVISAT_GP = {
+  OBJECT_NAME: 'ENVISAT',
+  OBJECT_ID: '2002-009A',
+  EPOCH: '2026-11-02T06:12:34.567',
+  MEAN_MOTION: 14.38,
+  ECCENTRICITY: 0.0001,
+  INCLINATION: 98.2,
+  RA_OF_ASC_NODE: 120.5,
+  ARG_OF_PERICENTER: 90.1,
+  MEAN_ANOMALY: 270,
+  NORAD_CAT_ID: 27386,
+  ELEMENT_SET_NO: 999,
+  BSTAR: 0.0001,
+  MEAN_MOTION_DOT: 0,
+  MEAN_MOTION_DDOT: 0,
+};
+
+const gp = (...records: Record<string, unknown>[]) => JSON.stringify(records);
+
+describe('parseGp', () => {
+  it('keeps the record unchanged and reads the epoch as UTC', () => {
+    const [entry] = parseGp(gp({ ...ENVISAT_GP, EXTRA_FIELD: 'kept' }), 'active');
+    expect(entry.noradId).toBe(27386);
+    expect(entry.orbit.group).toBe('active');
+    expect(entry.orbit.epoch).toEqual(new Date('2026-11-02T06:12:34.567Z'));
+    expect(entry.orbit.elements).toEqual({ ...ENVISAT_GP, EXTRA_FIELD: 'kept' });
+  });
+
+  it('refuses an empty group', () => {
+    expect(() => parseGp('[]', 'active')).toThrow('no records');
+  });
+
+  it('refuses a record missing a field satellite.js needs', () => {
+    const { MEAN_ANOMALY, ...record } = ENVISAT_GP;
+    expect(() => parseGp(gp(record), 'active')).toThrow('missing MEAN_ANOMALY');
+  });
+
+  it('refuses a bad NORAD ID or epoch', () => {
+    expect(() => parseGp(gp({ ...ENVISAT_GP, NORAD_CAT_ID: '27386' }), 'active')).toThrow('NORAD_CAT_ID');
+    expect(() => parseGp(gp({ ...ENVISAT_GP, EPOCH: 'yesterday' }), 'active')).toThrow('EPOCH');
+  });
+
+  it('knows the globe groups', () => {
+    expect(isOrbitGroup('fengyun-1c')).toBe(true);
+    expect(isOrbitGroup('starlink')).toBe(false);
+  });
+});
+
+describe('the frozen GP elements, gp-2026-11-15', () => {
+  const dir = path.resolve(__dirname, '../../../../ml/data/gp-2026-11-15');
+  const load = (group: 'active' | 'fengyun-1c' | 'cosmos-2251' | 'iridium-33') =>
+    parseGp(fs.readFileSync(path.join(dir, `${group}.json`), 'utf8'), group);
+
+  it('parses every group, with no object in two groups', () => {
+    const groups = (['active', 'fengyun-1c', 'cosmos-2251', 'iridium-33'] as const).map(load);
+    expect(groups.map((g) => g.length)).toEqual([16_894, 1_988, 581, 109]);
+    const ids = groups.flat().map((e) => e.noradId);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });

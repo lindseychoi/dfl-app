@@ -1,17 +1,17 @@
 # DFL App
 
-A full-stack app with an Angular + Angular Material frontend, an Express + MongoDB API, and a Python (Flask) service for machine learning.
+**Is It Trash** classifies objects in Earth orbit as trash or not trash from their orbit alone, using the public CelesTrak satellite catalog. It's a full-stack app with an Angular + Angular Material frontend, an Express + MongoDB API, and a Python (Flask) service for machine learning. Design decisions and the build checklist are in [`plan.md`](plan.md).
 
-Designed and built by **Lindsey Choi**.
+Built by **Lindsey Choi**, **Forrest Miller** and **Des**.
 
 What's in it so far:
 
 - JWT login with bcrypt password hashing, and `admin` and `user` roles
-- A seed script that creates the admin login, with a hook for sample data
-- An Angular shell: login page, sidenav, logout, route guards, and an interceptor that adds the token and logs out on a 401
-- A shared confirm/alert dialog
-- A Python ML service with a `/predict` endpoint, wired all the way through to an Angular page
-- Default Material theme
+- The CelesTrak catalog (71,231 objects) in MongoDB, each labeled trash, not trash or unknown by the rule in `shared/trash-definition.json`, and served to the frontend through `/objects` and `/summary`
+- A seed script that creates the admin login and loads the frozen catalog snapshot
+- An Angular app with a dark theme: login page, sidebar, route guards, an interceptor that adds the token and logs out on a 401, and the Overview, Globe, Classify, Data and Findings pages (most still placeholders)
+- A Cesium globe that plots objects from their CelesTrak orbital elements, with positions computed in a web worker. It has no data until the first catalog pull.
+- A Python ML service with a `/predict` endpoint, wired all the way through to the Classify page. The model is a placeholder until training.
 - CI (GitHub Actions) for all three parts, and a Heroku build script
 
 ## How I set it up
@@ -20,7 +20,7 @@ What's in it so far:
 - **One error path.** Services throw `AppError` with a status code, and a single error handler turns every error into the same JSON shape. The frontend shows that message with `alertAction`, so errors look the same everywhere, including errors that come from the ML service.
 - **Auth handled once.** The `authenticate` and `authorize` middleware protect routes on the server. On the client, the guards protect pages and the interceptor attaches the token, so individual pages never deal with tokens.
 - **The ML service stays behind the API.** The browser never calls Python directly. Angular calls Express, Express checks the login and calls the ML service with a shared `ML_API_KEY`, and the ML service only answers requests with that key. Login, validation, and error handling stay in one place, and the Python side can stay focused on the model.
-- **Plain Material for now.** Only layout CSS is in place on top of the default Material theme, so styling can be added without fighting existing overrides.
+- **One set of style tokens.** Colors, fonts and radii live as CSS custom properties in `frontend/src/styles/_tokens.scss`, shared classes (panels, tiles, buttons, chips) live in `_components.scss`, and the Material theme is set to match. Pages use those instead of their own styles.
 
 ```
 Angular (:4200) ──► Express API (:3000) ──► ML service (:8000)
@@ -31,10 +31,11 @@ Angular (:4200) ──► Express API (:3000) ──► ML service (:8000)
 
 ## Tech stack
 
-- **Frontend:** Angular 21 (standalone components), Angular Material, TypeScript
+- **Frontend:** Angular 21 (standalone components), Angular Material, TypeScript, Cesium (globe), satellite.js (orbit positions)
 - **Backend:** Node.js, Express 5, TypeScript, Mongoose 9
 - **ML service:** Python 3.14, Flask, Pydantic (request validation), Gunicorn (production), pytest
 - **Database:** MongoDB
+- **Data:** CelesTrak SATCAT and GP orbital elements
 - **Auth:** JSON Web Tokens, bcrypt
 - **CI/CD:** GitHub Actions, Heroku
 
@@ -42,7 +43,7 @@ Angular (:4200) ──► Express API (:3000) ──► ML service (:8000)
 
 ```
 frontend/            Angular app
-  src/app/pages/       Login, home, predict (ML example), and an admin-only example page
+  src/app/pages/       Login, Overview, Globe, Classify, Data, Findings, and an admin-only example page
   src/app/components/  Shared confirm/alert dialog
   src/app/models/      Interfaces and shared constants
   src/app/services/    API calls and login state
@@ -51,10 +52,11 @@ frontend/            Angular app
 backend/             Express API
   src/app/routes/      URL to controller mapping
   src/app/controllers/ Request and response handling
-  src/app/services/    Business rules (ml.service.ts calls the Python service)
+  src/app/services/    Business rules (ml.service.ts calls the Python service, catalog.service.ts loads the catalog)
   src/app/models/      Mongoose schemas
   src/middleware/      Login checks and error handling
   src/scripts/         Seed script
+shared/              The trash rule (trash-definition.json), read by the backend and training
 ml/                  Python ML service (Flask)
   app/__init__.py      create_app(): builds the app and registers blueprints
   app/routers/         Blueprints: URL to service mapping
@@ -63,9 +65,38 @@ ml/                  Python ML service (Flask)
   app/security.py      Shared API key check
   app/errors.py        Turns every error into JSON
   models/              Trained model files
+  data/                The frozen CelesTrak catalog snapshot everyone trains on
+  scripts/             Data profiling
   tests/               pytest tests
+space_debris_classifier.py   Training script (not wired into ml/app yet)
+plan.md              Design decisions and the build checklist
 .github/workflows/   CI pipeline
 ```
+
+### Where to look
+
+| I want to… | Go to |
+|---|---|
+| Add a backend resource | "Adding a resource" below |
+| Swap in the real model | "Adding a model" below |
+| Change the trash rule | `shared/trash-definition.json`, then re-seed with `--force` to relabel. `ml/scripts/profile_catalog.py` still hard-codes the rule. |
+| Change colors or fonts | `frontend/src/styles/_tokens.scss`, plus the hex copies at the top of `globe.ts` |
+| Change what the globe plots | `globe.ts` (`isTrash`, `restyle`) and `orbit.worker.ts` |
+| Change auth rules | `backend/src/middleware/auth.ts` and `frontend/src/app/guards/` |
+| See what's next | `plan.md` §9 |
+
+### How a request flows
+
+- **Login:** the Login page → `AuthService.login()` → `POST /auth/login` → bcrypt check and a signed JWT → token, role and email saved in signals and `localStorage` → Overview.
+- **Any logged-in call:** `authInterceptor` adds the token → the `authenticate` middleware checks it → the route. A 401 anywhere except `/auth` logs the user out.
+- **Classify:** `Classify.submit()` → `POST /ml/predict` → `ml.controller` checks the shape → `ml.service` calls Flask with the API key → `predict()` → the result comes back the same way.
+- **Globe:** `CatalogService.orbits()` → one point per object → the elements go to `orbit.worker.ts`, which sends back positions every 5 seconds → `restyle()` applies the layer toggles, Kessler mode and colors.
+
+### Before you change code
+
+- **Feature order is a contract.** Classify sends `[perigee, apogee, inclination, period]`, the same order as `FEATURES` in `space_debris_classifier.py`.
+- **`shared/` and `ml/data/` must ship next to `backend/`.** The backend finds the trash rule and the seed finds the catalog CSV by paths relative to the compiled files.
+- **`backend/src/main.ts` starts the server when it's imported,** so tests can't import `app` from it as it is.
 
 ## Getting started
 
@@ -75,11 +106,11 @@ You need Node.js 24, Python 3.14, and a MongoDB database, either local or a Mong
 make install                          # install backend, frontend, and ML dependencies (creates ml/.venv)
 cp backend/.env.example backend/.env  # then fill in the values below
 cp ml/.env.example ml/.env
-make seed                             # create the admin login
+make seed                             # create the admin login and load the catalog
 make dev                              # API on :3000, Angular on :4200, ML service on :8000
 ```
 
-Open http://localhost:4200 and log in with the email and password you set for the admin. Home shows whether the ML service is up, and the Predict page runs the example model.
+Open http://localhost:4200 and log in with the email and password you set for the admin. The sidebar shows whether the ML service is up, and the Classify page runs the model.
 
 ### Environment variables
 
@@ -97,7 +128,11 @@ Set these in `backend/.env` and `ml/.env`. Neither file is committed. `backend/.
 
 Running `make seed` again with the same email resets that admin's password. Leave `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` unset to skip the admin step.
 
-The seed also loads the catalog: the frozen snapshot `ml/data/satcat-2026-11-03.csv` (71,231 objects) goes into the `objects` collection, and the load is recorded in `snapshots`. If `objects` already has data, the seed skips the catalog so it can't roll a newer pull back to the Nov 3 file. To load it anyway, run `npm run seed -- --force` in `backend/`.
+The seed also loads the catalog: the frozen snapshot `ml/data/satcat-2026-11-03.csv` (71,231 objects) goes into the `objects` collection, and the load is recorded in `snapshots`. If `objects` already has data, the seed skips the catalog so it can't roll a newer pull back to the Nov 3 file.
+
+Then it loads globe positions: the CelesTrak GP elements frozen in `ml/data/gp-2026-11-15/` (one JSON file per globe layer: active satellites and the Fengyun-1C, Cosmos 2251 and Iridium 33 debris) go onto each object's `orbit`. It skips this if any object already has an orbit. Objects launched after the SATCAT snapshot have no catalog row, so they're skipped.
+
+To load the catalog and positions over existing data, run `npm run seed -- --force` in `backend/`.
 
 ### Commands
 
@@ -141,7 +176,7 @@ Backend (e.g. `items`):
 3. `backend/src/app/controllers/item.controller.ts`: read the request, call the service, `next(error)` on failure
 4. `backend/src/app/routes/item.routes.ts`: map URLs to controllers; add `authorize('admin')` for admin-only routes
 5. Mount it in `backend/src/app/routes/index.ts`: `apiRouter.use('/items', authenticate, itemRouter);`
-6. Optional: add sample data in `seedData()` in `backend/src/scripts/seed.ts`
+6. Optional: load data for it in `backend/src/scripts/seed.ts`
 
 Frontend:
 

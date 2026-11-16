@@ -31,9 +31,9 @@ const GRID_PROJECTION = { _id: 0, ...Object.fromEntries(GRID_FIELDS.map((f) => [
 /** The part of a prediction the pages show. */
 const publicPrediction = (p: Prediction | null | undefined) => (p ? { isTrash: p.isTrash, confidence: p.confidence } : null);
 
-/** The most recent finished load (seed or pull), or null before the first seed. */
+/** The most recent finished catalog load (seed or pull), or null before the first seed. Orbit-only loads don't count. */
 const latestSnapshot = () =>
-  Snapshot.findOne({ status: 'done' }, { _id: 1, kind: 1, source: 1, dataAsOf: 1, finishedAt: 1 })
+  Snapshot.findOne({ status: 'done', kind: { $ne: 'orbits' } }, { _id: 1, kind: 1, source: 1, dataAsOf: 1, finishedAt: 1 })
     .sort({ finishedAt: -1 })
     .lean();
 

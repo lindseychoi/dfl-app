@@ -1,9 +1,74 @@
-import { Component, inject, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, computed, effect, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router } from '@angular/router';
+import { AgGridAngular } from 'ag-grid-angular';
+import {
+  AllCommunityModule,
+  ColDef,
+  GridApi,
+  GridReadyEvent,
+  IRowNode,
+  ModuleRegistry,
+  colorSchemeDark,
+  themeQuartz,
+} from 'ag-grid-community';
+import { map } from 'rxjs';
+import { CatalogRow } from '../../models/catalog.model';
 import { AuthService } from '../../services/auth.service';
+import { CatalogService } from '../../services/catalog.service';
 
-/** Every in-orbit object with its verdict. AG Grid replaces the placeholder, paginated on the server. */
+ModuleRegistry.registerModules([AllCommunityModule]);
+
+/** The filter chips. The selected one is in the URL (?filter=unknown), so Overview tiles can link to a view. */
+type Filter = 'all' | 'trash' | 'not_trash' | 'disagrees' | 'unknown';
+const FILTERS: { id: Filter; name: string; matches: (row: CatalogRow) => boolean }[] = [
+  { id: 'all', name: 'All', matches: () => true },
+  { id: 'trash', name: 'Trash', matches: (row) => row.label === 'trash' },
+  { id: 'not_trash', name: 'Not trash', matches: (row) => row.label === 'not_trash' },
+  { id: 'disagrees', name: 'Model disagrees', matches: (row) => row.disagrees },
+  { id: 'unknown', name: 'Unknown', matches: (row) => row.label === null },
+];
+const isFilter = (value: string | null): value is Filter => FILTERS.some((f) => f.id === value);
+
+const TYPES: Record<string, string> = { PAY: 'Payload', 'R/B': 'Rocket body', DEB: 'Debris', UNK: 'Unknown' };
+/** CelesTrak operational status codes. */
+const STATUSES: Record<string, string> = {
+  '+': 'Operational',
+  '-': 'Nonoperational',
+  P: 'Partially operational',
+  B: 'Backup',
+  S: 'Spare',
+  X: 'Extended mission',
+  D: 'Decayed',
+  '?': 'Unknown',
+};
+const LABELS = { trash: 'Trash', not_trash: 'Not trash' };
+
+const number = (digits: number) => (p: { value: number | null }) =>
+  p.value === null ? '—' : p.value.toLocaleString(undefined, { maximumFractionDigits: digits });
+
+/** Only the name, NORAD ID and launch are searched, so typing "trash" doesn't match every label. */
+const searched = (p: { value: unknown }) => String(p.value ?? '');
+
+/** The app's dark glass look, from the tokens in _tokens.scss. */
+const THEME = themeQuartz.withPart(colorSchemeDark).withParams({
+  accentColor: 'var(--cyan)',
+  backgroundColor: 'var(--panel-flat)',
+  foregroundColor: 'var(--text)',
+  borderColor: 'var(--line)',
+  chromeBackgroundColor: 'rgba(22, 32, 58, 0.7)',
+  headerTextColor: 'var(--text-dim)',
+  oddRowBackgroundColor: 'rgba(127, 220, 255, 0.03)',
+  fontFamily: 'var(--font)',
+  fontSize: 13,
+  wrapperBorderRadius: 'var(--radius)',
+});
+
+/** Every in-orbit object with its catalog label (and the model's verdict once there is one). Loaded once, filtered in the browser. */
 @Component({
   selector: 'app-data',
+  imports: [AgGridAngular],
   template: `
     <header>
       <div>
@@ -16,15 +81,54 @@ import { AuthService } from '../../services/auth.service';
     </header>
 
     <div class="toolbar">
-      <input class="input" type="search" placeholder="Name, NORAD ID or launch" aria-label="Search the catalog" />
-      @for (filter of filters; track filter) {
-        <button type="button" class="chip" [class.active]="active() === filter" (click)="active.set(filter)">
-          {{ filter }}
+      <input
+        class="input"
+        type="search"
+        placeholder="Name, NORAD ID or launch"
+        aria-label="Search the catalog"
+        (input)="search.set($any($event.target).value)"
+      />
+      @for (chip of chips(); track chip.id) {
+        <button
+          type="button"
+          class="chip"
+          [class.active]="filter() === chip.id"
+          [disabled]="chip.id === 'disagrees' && !hasModel()"
+          [title]="chip.id === 'disagrees' && !hasModel() ? 'Available once the model is trained' : ''"
+          (click)="select(chip.id)"
+        >
+          {{ chip.name }} <span class="count">{{ chip.count?.toLocaleString() }}</span>
         </button>
       }
     </div>
 
-    <div class="placeholder grid">AG Grid table goes here</div>
+    @if (filter() === 'unknown') {
+      <p class="dim note">
+        Unknown objects have no conclusion, because the catalog doesn't say what they are or whether they still work. Most
+        are satellites launched before 2000 with no status listed. The model predicts whether each one is trash from its
+        orbit.
+      </p>
+    }
+
+    @if (error()) {
+      <div class="placeholder error grid">Couldn't load the catalog: {{ error() }}</div>
+    } @else {
+      <ag-grid-angular
+        class="grid"
+        [theme]="theme"
+        [rowData]="rows()"
+        [columnDefs]="columns()"
+        [defaultColDef]="defaultColDef"
+        [loading]="rows() === undefined"
+        [pagination]="true"
+        [paginationPageSize]="50"
+        [paginationPageSizeSelector]="[25, 50, 100]"
+        [quickFilterText]="search()"
+        [isExternalFilterPresent]="isFiltered"
+        [doesExternalFilterPass]="passesFilter"
+        (gridReady)="onGridReady($event)"
+      />
+    }
   `,
   styles: `
     :host {
@@ -53,14 +157,139 @@ import { AuthService } from '../../services/auth.service';
       width: 300px;
       height: 38px;
     }
+    .chip:disabled {
+      cursor: not-allowed;
+      opacity: 0.5;
+    }
+    .count {
+      margin-left: 4px;
+      font-family: var(--mono);
+      color: var(--text-dim);
+    }
+    .note {
+      margin: -6px 0 0;
+      max-width: 760px;
+    }
     .grid {
       flex: 1;
+      min-height: 560px;
+    }
+    /* Grid cells are rendered by AG Grid, outside this component's style scope. */
+    :host ::ng-deep .mono {
+      font-family: var(--mono);
+    }
+    :host ::ng-deep .verdict-trash {
+      color: var(--trash-text);
+    }
+    :host ::ng-deep .verdict-not_trash {
+      color: var(--ok);
+    }
+    :host ::ng-deep .verdict-unknown {
+      color: var(--violet-light);
+    }
+    @media (max-width: 800px) {
+      .toolbar .input {
+        width: 100%;
+      }
     }
   `,
 })
 export class Data {
   protected readonly auth = inject(AuthService);
+  private readonly catalog = inject(CatalogService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
 
-  protected readonly filters = ['All', 'Trash', 'Not trash', 'Model disagrees', 'Unknown type'];
-  protected readonly active = signal('All');
+  protected readonly theme = THEME;
+  /** undefined while loading */
+  protected readonly rows = signal<CatalogRow[] | undefined>(undefined);
+  protected readonly error = signal('');
+  protected readonly search = signal('');
+  protected readonly filter = toSignal(
+    this.route.queryParamMap.pipe(map((params) => (isFilter(params.get('filter')) ? params.get('filter') : 'all') as Filter)),
+    { initialValue: 'all' as Filter },
+  );
+
+  protected readonly hasModel = computed(() => this.rows()?.some((row) => row.prediction !== null) ?? false);
+  protected readonly chips = computed(() => {
+    const rows = this.rows();
+    return FILTERS.map((f) => ({ ...f, count: rows?.filter(f.matches).length }));
+  });
+
+  protected readonly defaultColDef: ColDef<CatalogRow> = { sortable: true, resizable: true, getQuickFilterText: () => '' };
+  /** Model columns appear once objects have predictions (plan.md §9 step 8). */
+  protected readonly columns = computed((): ColDef<CatalogRow>[] => [
+    { field: 'noradId', headerName: 'NORAD', width: 100, sort: 'asc', cellClass: 'mono', getQuickFilterText: searched },
+    {
+      field: 'label',
+      headerName: 'Conclusion',
+      width: 130,
+      valueFormatter: (p) => (p.value === null ? 'Unknown' : LABELS[p.value as keyof typeof LABELS]),
+      cellClass: (p) => `verdict-${p.value ?? 'unknown'}`,
+    },
+    { field: 'type', headerName: 'Type', width: 130, valueFormatter: (p) => TYPES[p.value] ?? p.value },
+    // The model's four inputs (plan.md §4), next to the answer they predict
+    { field: 'perigee', headerName: 'Perigee km', width: 120, cellClass: 'mono', valueFormatter: number(0) },
+    { field: 'apogee', headerName: 'Apogee km', width: 120, cellClass: 'mono', valueFormatter: number(0) },
+    { field: 'inclination', headerName: 'Incl. °', width: 100, cellClass: 'mono', valueFormatter: number(1) },
+    { field: 'period', headerName: 'Period min', width: 120, cellClass: 'mono', valueFormatter: number(1) },
+    { field: 'name', headerName: 'Name', flex: 2, minWidth: 200, getQuickFilterText: searched },
+    { field: 'objectId', headerName: 'Launch', width: 120, cellClass: 'mono', getQuickFilterText: searched },
+    {
+      field: 'opsStatus',
+      headerName: 'Status',
+      width: 160,
+      valueFormatter: (p) => (p.value === null ? '—' : (STATUSES[p.value] ?? p.value)),
+    },
+    { field: 'regime', headerName: 'Orbit', width: 90, valueFormatter: (p) => p.value ?? '—' },
+    {
+      colId: 'model',
+      headerName: 'Model',
+      width: 120,
+      hide: !this.hasModel(),
+      valueGetter: (p) => (p.data?.prediction ? (p.data.prediction.isTrash ? 'trash' : 'not_trash') : null),
+      valueFormatter: (p) => (p.value === null ? '—' : LABELS[p.value as keyof typeof LABELS]),
+      cellClass: (p) => (p.value === null ? '' : `verdict-${p.value}`),
+    },
+    {
+      colId: 'confidence',
+      headerName: 'Conf.',
+      width: 100,
+      hide: !this.hasModel(),
+      cellClass: 'mono',
+      valueGetter: (p) => p.data?.prediction?.confidence ?? null,
+      valueFormatter: (p) => (p.value === null ? '—' : `${Math.round(p.value * 100)}%`),
+    },
+  ]);
+
+  private api?: GridApi<CatalogRow>;
+
+  constructor() {
+    this.catalog.objects().subscribe({
+      next: (rows) => this.rows.set(rows),
+      error: (error: HttpErrorResponse) => this.error.set(error.error?.message ?? error.message),
+    });
+    // Re-run the chip filter whenever the URL's filter changes
+    effect(() => {
+      this.filter();
+      this.api?.onFilterChanged();
+    });
+  }
+
+  protected onGridReady({ api }: GridReadyEvent<CatalogRow>) {
+    this.api = api;
+    api.onFilterChanged();
+  }
+
+  protected select(filter: Filter) {
+    this.router.navigate([], {
+      queryParams: { filter: filter === 'all' ? null : filter },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+  }
+
+  protected readonly isFiltered = () => this.filter() !== 'all';
+  protected readonly passesFilter = (node: IRowNode<CatalogRow>) =>
+    !!node.data && FILTERS.find((f) => f.id === this.filter())!.matches(node.data);
 }

@@ -5,7 +5,7 @@
 import fs from 'fs';
 import path from 'path';
 import { parse } from 'csv-parse/sync';
-import { CatalogFields, Label, Regime, SpaceObject } from '../models/space-object.model';
+import { CatalogFields, Label, Orbit, ORBIT_GROUPS, OrbitGroup, Regime, SpaceObject } from '../models/space-object.model';
 import { Snapshot, SnapshotKind } from '../models/snapshot.model';
 
 // ---------------------------------------------------------------------------
@@ -248,6 +248,90 @@ export const upsertObjects = async (docs: CatalogFields[], onProgress?: Progress
     onProgress?.(start + batch.length, docs.length);
   }
   return { inserted, updated };
+};
+
+// ---------------------------------------------------------------------------
+// Orbits (CelesTrak GP elements, for the globe)
+// ---------------------------------------------------------------------------
+
+/** GP fields satellite.js needs to place an object (plan.md §5, the /objects/orbits contract). */
+const GP_FIELDS = [
+  'OBJECT_NAME',
+  'OBJECT_ID',
+  'EPOCH',
+  'MEAN_MOTION',
+  'ECCENTRICITY',
+  'INCLINATION',
+  'RA_OF_ASC_NODE',
+  'ARG_OF_PERICENTER',
+  'MEAN_ANOMALY',
+  'NORAD_CAT_ID',
+  'ELEMENT_SET_NO',
+  'BSTAR',
+  'MEAN_MOTION_DOT',
+  'MEAN_MOTION_DDOT',
+] as const;
+
+export interface OrbitEntry {
+  noradId: number;
+  orbit: Orbit;
+}
+
+/**
+ * One CelesTrak GP group in JSON (OMM) format → one orbit per object. Each record is stored unchanged
+ * as `elements`. Like parseSatcat, a record missing a field or with a bad epoch fails the whole group.
+ */
+export const parseGp = (json: string, group: OrbitGroup): OrbitEntry[] => {
+  const records: unknown = JSON.parse(json);
+  if (!Array.isArray(records) || records.length === 0) {
+    throw new Error(`GP group ${group} has no records`);
+  }
+  return records.map((record: Record<string, unknown>, i) => {
+    const missing = GP_FIELDS.filter((field) => !(field in record));
+    if (missing.length > 0) {
+      throw new Error(`GP group ${group}, record ${i + 1}: missing ${missing.join(', ')}`);
+    }
+    const noradId = record.NORAD_CAT_ID;
+    if (!Number.isInteger(noradId) || (noradId as number) <= 0) {
+      throw new Error(`GP group ${group}, record ${i + 1}: NORAD_CAT_ID should be a whole number, got ${noradId}`);
+    }
+    // GP epochs are UTC without a zone, e.g. 2026-11-02T06:12:34.567
+    const epoch = new Date(`${record.EPOCH}Z`);
+    if (Number.isNaN(epoch.getTime())) {
+      throw new Error(`GP group ${group}, record ${i + 1}: EPOCH should be a date, got "${record.EPOCH}"`);
+    }
+    return { noradId: noradId as number, orbit: { elements: record, epoch, group } };
+  });
+};
+
+/** Checks a file's base name is one of our group names (active, fengyun-1c, ...). */
+export const isOrbitGroup = (name: string): name is OrbitGroup => (ORBIT_GROUPS as string[]).includes(name);
+
+/**
+ * Makes `entries` the complete set of orbits: sets each one on its object, and clears the orbit from
+ * every object not in the set, so an object that left a group drops off the globe. Objects that aren't
+ * in the catalog yet are skipped. Returns how many were set and how many were skipped.
+ */
+export const applyOrbits = async (entries: OrbitEntry[]) => {
+  const seen = new Set<number>();
+  for (const { noradId } of entries) {
+    if (seen.has(noradId)) {
+      throw new Error(`NORAD ID ${noradId} is in more than one GP group`);
+    }
+    seen.add(noradId);
+  }
+
+  let matched = 0;
+  for (let start = 0; start < entries.length; start += BATCH_SIZE) {
+    const batch = entries.slice(start, start + BATCH_SIZE);
+    const result = await SpaceObject.bulkWrite(
+      batch.map(({ noradId, orbit }) => ({ updateOne: { filter: { noradId }, update: { $set: { orbit } } } })),
+      { ordered: false }
+    );
+    matched += result.matchedCount;
+  }
+  await SpaceObject.updateMany({ orbit: { $ne: null }, noradId: { $nin: [...seen] } }, { $set: { orbit: null } });
+  return { rowsRead: entries.length, inserted: 0, updated: matched, notInCatalog: entries.length - matched };
 };
 
 /** parseSatcat then upsertObjects. Counts go on the snapshot. */

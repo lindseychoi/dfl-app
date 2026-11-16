@@ -53,5 +53,7 @@ __pycache__/
 __screenshots__/
 
 # Downloaded catalog data stays local, except the frozen snapshot the team trains on
+# and the frozen GP elements the seed loads for the globe
 ml/data/*
 !ml/data/satcat-2026-11-03.csv
+!ml/data/gp-2026-11-15/

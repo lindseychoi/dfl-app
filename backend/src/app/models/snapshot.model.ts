@@ -1,6 +1,7 @@
 import mongoose, { Schema } from 'mongoose';
 
-export type SnapshotKind = 'seed' | 'pull';
+/** seed: the frozen SATCAT · orbits: the frozen GP elements only · pull: a live CelesTrak load of both */
+export type SnapshotKind = 'seed' | 'orbits' | 'pull';
 export type SnapshotStatus = 'running' | 'done' | 'failed';
 
 export interface ISnapshot {
@@ -25,7 +26,7 @@ export interface ISnapshot {
 /** One record per data load, seed or pull (the `snapshots` collection, plan.md §3). */
 const snapshotSchema = new Schema<ISnapshot>(
   {
-    kind: { type: String, enum: ['seed', 'pull'], required: true },
+    kind: { type: String, enum: ['seed', 'orbits', 'pull'], required: true },
     source: { type: String, required: true },
     status: { type: String, enum: ['running', 'done', 'failed'], required: true },
     dataAsOf: { type: Date, required: true },
