@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Train and use a binary SATCAT orbital-debris classifier.
+"""Train and use a binary SATCAT orbital-debris categorizer.
 
 Install: pip install pandas scikit-learn joblib
-Train:   python space_debris_classifier.py train --csv satcat.csv
-Predict: python space_debris_classifier.py predict --model debris_model.joblib --perigee 500 --apogee 520 --inclination 98 --period 95
+Train:   python space_debris_categorizer.py train --csv satcat.csv
+Predict: python space_debris_categorizer.py predict --model debris_model.joblib --perigee 500 --apogee 520 --inclination 98 --period 95
 
-This is an educational classification model, not an operational debris-identification system.
+This is an educational categorization model, not an operational debris-identification system.
 """
 import argparse
 from pathlib import Path
@@ -58,7 +58,7 @@ def read_catalog(path):
 def make_model():
     return Pipeline([
         ("imputer", SimpleImputer(strategy="median", add_indicator=True)),
-        ("classifier", RandomForestClassifier(n_estimators=200, random_state=42,
+        ("categorizer", RandomForestClassifier(n_estimators=200, random_state=42,
                                                 class_weight="balanced", n_jobs=-1)),
     ])
 
@@ -89,7 +89,7 @@ def train(args):
     print("Confusion matrix (rows=actual, columns=predicted; 0 then 1):")
     print(confusion_matrix(y_test, predictions, labels=[0, 1]))
     print("\nFeature importances (not causal explanations):")
-    importances = model.named_steps["classifier"].feature_importances_
+    importances = model.named_steps["categorizer"].feature_importances_
     names = model.named_steps["imputer"].get_feature_names_out(FEATURES)
     for name, importance in sorted(zip(names, importances), key=lambda x: -x[1]):
         print(f"  {name}: {importance:.3f}")
@@ -110,7 +110,7 @@ def predict(args):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="SATCAT debris yes/no classifier")
+    parser = argparse.ArgumentParser(description="SATCAT debris yes/no categorizer")
     sub = parser.add_subparsers(dest="command", required=True)
     training = sub.add_parser("train")
     training.add_argument("--csv", required=True, help="Path to SATCAT CSV")

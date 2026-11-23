@@ -51,8 +51,8 @@ import { CatalogService } from '../../services/catalog.service';
         }
       </section>
       <section class="panel wide">
-        <h2>Recent classifications</h2>
-        <div class="placeholder">No classifications yet.</div>
+        <h2>Recent categorizations</h2>
+        <div class="placeholder">No categorizations yet.</div>
       </section>
     </div>
   `,

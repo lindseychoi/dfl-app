@@ -1,6 +1,6 @@
 # Data Report — Draft
 
-The “Is It Trash?” project uses CelesTrak’s Satellite Catalog (SATCAT) to classify Earth-orbiting objects as trash or not trash using orbital measurements. The frozen November 3, 2026 [CSV snapshot](../ml/data/satcat-2026-11-03.csv) contains 71,231 objects and 17 fields. Preserving this file allows the team to reproduce its analysis. Separate CelesTrak orbital-element data are planned for globe visualization.
+The “Is It Trash?” project uses CelesTrak’s Satellite Catalog (SATCAT) to categorize Earth-orbiting objects as trash or not trash using orbital measurements. The frozen November 3, 2026 [CSV snapshot](../ml/data/satcat-2026-11-03.csv) contains 71,231 objects and 17 fields. Preserving this file allows the team to reproduce its analysis. Separate CelesTrak orbital-element data are planned for globe visualization.
 
 Initial profiling identified 35,141 objects with no recorded decay date and Earth as their orbit center: 20,253 payloads, 12,534 debris objects, 2,301 rocket bodies, and 53 objects of unknown type.
 

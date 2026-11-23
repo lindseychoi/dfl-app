@@ -14,6 +14,11 @@ export class CatalogService {
     return this.http.get<CatalogRow[]>(`${API_URL}/objects`);
   }
 
+  /** One object by NORAD ID, including objects not in orbit. */
+  object(noradId: number) {
+    return this.http.get<CatalogRow>(`${API_URL}/objects/${noradId}`);
+  }
+
   orbits() {
     return this.http.get<OrbitObject[]>(`${API_URL}/objects/orbits`);
   }

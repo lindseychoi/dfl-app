@@ -13,8 +13,10 @@ import {
   ScreenSpaceEventHandler,
   ScreenSpaceEventType,
 } from 'cesium';
+import { MatDialog } from '@angular/material/dialog';
 import { OrbitGroup, OrbitObject } from '../../models/orbit.model';
 import { CatalogService } from '../../services/catalog.service';
+import { CategorizeData, CategorizeDialog } from './categorize-dialog';
 
 /** Where an object's elements came from: CelesTrak's GP groups, shown on the selected object's card. */
 const SOURCES: Record<OrbitGroup, string> = {
@@ -120,9 +122,11 @@ const isStarlink = (o: OrbitObject) => o.name.startsWith('STARLINK');
             <dt>Elements as of</dt><dd>{{ object.elements.EPOCH }}</dd>
           }
         </dl>
+        <button type="button" class="btn ghost" (click)="categorize(object.noradId)">Categorize this object</button>
       } @else {
         <h2>Selected object</h2>
-        <p class="dim">Click an object on the globe to see its details.</p>
+        <p class="dim">Click an object on the globe to see its details, or pick one from the catalog or enter an orbit.</p>
+        <button type="button" class="btn ghost" (click)="categorize()">Categorize an object</button>
       }
     </section>
 
@@ -185,6 +189,13 @@ const isStarlink = (o: OrbitObject) => o.name.startsWith('STARLINK');
     }
     .selected {
       right: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .selected h2,
+    .selected p {
+      margin: 0;
     }
     .toggle {
       display: flex;
@@ -259,6 +270,7 @@ const isStarlink = (o: OrbitObject) => o.name.startsWith('STARLINK');
 export class Globe {
   private readonly catalog = inject(CatalogService);
   private readonly http = inject(HttpClient);
+  private readonly dialog = inject(MatDialog);
   private readonly viewport = viewChild.required<ElementRef<HTMLElement>>('viewport');
 
   protected readonly view = signal<'globe' | 'chart'>('globe');
@@ -422,6 +434,14 @@ export class Globe {
         next.add(layer);
       }
       return next;
+    });
+  }
+
+  protected categorize(noradId?: number) {
+    this.dialog.open<CategorizeDialog, CategorizeData>(CategorizeDialog, {
+      data: { noradId },
+      width: '880px',
+      maxWidth: 'calc(100vw - 32px)',
     });
   }
 

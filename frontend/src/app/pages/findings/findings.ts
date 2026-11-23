@@ -30,7 +30,7 @@ import { Component } from '@angular/core';
       <section class="panel">
         <h2>Limitations</h2>
         <ul class="muted">
-          <li>A classifier, not a detection system: it estimates a catalog label and doesn't find new debris.</li>
+          <li>A categorizer, not a detection system: it estimates a catalog label and doesn't find new debris.</li>
           <li>Operational status in the catalog can lag reality.</li>
           <li>Unknown-type objects are left out of training, so their predictions can't be scored.</li>
           <li>Confidence scores are not calibrated probabilities.</li>

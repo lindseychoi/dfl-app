@@ -1,6 +1,6 @@
 # Is It Trash: Project Plan
 
-A web app that classifies objects in Earth orbit as **TRASH** or **NOT TRASH** from their orbit alone, demoed in front of a class.
+A web app that categorizes objects in Earth orbit as **TRASH** or **NOT TRASH** from their orbit alone, demoed in front of a class.
 
 ## Status
 
@@ -29,9 +29,8 @@ The demo has to:
 | Page | Purpose |
 |---|---|
 | Login | Sign in (existing auth) |
-| Overview | Landing page after login: catalog and model summary, recent classifications |
-| Globe | Cesium globe of objects with public positions, plus an altitude × inclination chart toggle |
-| Classify | Enter an orbit or pick a catalog object and get a verdict |
+| Overview | Landing page after login: catalog and model summary, recent categorizations |
+| Globe | Cesium globe of objects with public positions, plus an altitude × inclination chart toggle. The object card opens the **Categorize** dialog: pick a catalog object (or the selected one) or enter an orbit, and get a verdict. |
 | Data | AG Grid table of every in-orbit object with its label and prediction |
 | Findings | The report: metrics, baseline, errors, limitations |
 
@@ -123,7 +122,7 @@ Showing their data (or model predictions built from it) to a professor or classm
 
 **`snapshots`**: one record per data load (seed or pull): source, status (running / done / failed), start and finish times, rows read / inserted / updated, how many have orbits, error if any.
 
-**`classifications`**: runs from the Classify page (inputs, NORAD ID if picked, result, model version, user, time). Feeds "Recent classifications" on Overview. Added with the verdicts (§9 step 8).
+**`categorizations`**: runs from the Categorize dialog on the Globe (inputs, NORAD ID if picked, result, model version, user, time). Feeds "Recent categorizations" on Overview. Added with the verdicts (§9 step 8).
 
 ### The trash rule lives in one file
 Express needs the rule to store `label`; the training script needs it to train. Both read **`shared/trash-definition.json`**, so they can't drift apart:
@@ -195,7 +194,7 @@ Training uses in-orbit objects only: not decayed, orbit center Earth, with all 4
 - Largest launch group: Fengyun-1C (`1999-025`) with **2,316** debris pieces; Cosmos 2251 (`1993-036`) has 611. The train/test split must be grouped by launch.
 - In-orbit rows are 3.3 MB as CSV, so loading the grid in the browser is fine.
 
-### Fixes needed in `space_debris_classifier.py`
+### Fixes needed in `space_debris_categorizer.py`
 1. **Labels:** it maps rocket bodies to not trash. Read the rule from `shared/trash-definition.json` instead.
 2. **The train/test split leaks:** `GroupShuffleSplit` only runs when NORAD IDs repeat, which they never do, so it falls back to a random split and debris from the same breakup lands in both train and test. **Group by launch** (`launchGroup`). Expect a lower score, and report both numbers.
 3. **Never use names or IDs as features.** Debris names contain "DEB".
@@ -233,7 +232,7 @@ Training uses in-orbit objects only: not decayed, orbit center Earth, with all 4
 ### Questions the class will ask
 - *Why predict a label the catalog already has?* For the **unknowns** (unknown type or status), **new objects** not identified yet, and **spotting dead satellites** from orbit alone.
 - *Is the score real?* Show the random split vs. the launch-grouped split, plus the baseline.
-- *Limitations:* it's a classifier, not a detection system. Catalog status can lag reality. Confidence isn't calibrated. Unknowns can't be scored.
+- *Limitations:* it's a categorizer, not a detection system. Catalog status can lag reality. Confidence isn't calibrated. Unknowns can't be scored.
 
 ### For the team training session
 - [ ] **Starlink dominance:** train on everything and also report metrics **excluding Starlink** (recommended), or cap / downweight it?
@@ -250,7 +249,7 @@ Training uses in-orbit objects only: not decayed, orbit center Earth, with all 4
 | Method | Route | Notes |
 |---|---|---|
 | GET | `/objects` | In-orbit objects (`?all=true` adds decayed), only the grid's columns, gzip-compressed and cached by snapshot ID |
-| GET | `/objects/:noradId` | One object (globe card, Classify prefill) |
+| GET | `/objects/:noradId` | One object (globe card, Categorize prefill) |
 | GET | `/objects/orbits` | Objects with GP data, for the globe. **Exact shape in the contract below.** |
 | GET | `/objects/scatter` | Compact altitude / inclination / label for all in-orbit objects (chart) |
 | GET | `/summary` | Overview tiles: counts calculated in Mongo, trash share by orbit type, latest snapshot date |
@@ -337,7 +336,6 @@ Glow is reserved for: active nav, primary buttons, status dots, and the verdict.
 │              │                                                    │
 │ ▣ Overview   │  (page content)                                    │
 │ ◍ Globe      │                                                    │
-│ ◎ Classify   │                                                    │
 │ ▦ Data  29.4k│                                                    │
 │ ▥ Findings v1│                                                    │
 │              │                                                    │
@@ -357,7 +355,7 @@ Active item: cyan gradient background + 2px cyan left bar. The Data badge shows 
 ┌───────────────────────────────────────────────────────────────────┐
 │ ◎ IS IT TRASH                                       UTC 14:32:07  │
 │                                                                   │
-│   ORBITAL DEBRIS CLASSIFICATION       ┌─────────────────────────┐ │
+│   ORBITAL DEBRIS CATEGORIZATION       ┌─────────────────────────┐ │
 │   Is it                (orbit rings   │ Sign in                 │ │
 │   trash?                animating)    │ Use the account your    │ │
 │   Is that object in orbit a working   │ team admin created.     │ │
@@ -369,7 +367,7 @@ Active item: cyan gradient background + 2px cyan left bar. The Data badge shows 
 │   [SOURCE CelesTrak] [IN ORBIT n]     └─────────────────────────┘ │
 │   [MODEL v1 · trained date]                                       │
 │───────────────────────────────────────────────────────────────────│
-│ Catalog data courtesy of CelesTrak · Educational classifier       │
+│ Catalog data courtesy of CelesTrak · Educational categorizer      │
 └───────────────────────────────────────────────────────────────────┘
 ```
 
@@ -382,7 +380,7 @@ Active item: cyan gradient background + 2px cyan left bar. The Data badge shows 
 │ │In orbit  │ │Trash   71.8% │ │Balanced acc. │ │Unknown type  │    │
 │ │ 29,412   │ │▰▰▰▰▰▰▰▱▱ bar │ │0.87 vs 0.50ⓘ │ │214  Review → │    │
 │ └──────────┘ └──────────────┘ └──────────────┘ └──────────────┘    │
-│ ┌ Trash share by orbit ──┐ ┌ Recent classifications ─────────────┐ │
+│ ┌ Trash share by orbit ──┐ ┌ Recent categorizations ─────────────┐ │
 │ │ LEO ▰▰▰▰▰▰▰▱ 76%        │ │ Object  NORAD  Orbit  Verdict  Cat. │ │
 │ │ MEO ▰▰▰▰▰▱▱▱ 58%        │ │ ENVISAT 27386  LEO   TRASH   ✓      │ │
 │ │ GEO ▰▰▰▰▱▱▱▱ 49%        │ │ NOAA 19 33591  LEO   TRASH   ✗      │ │
@@ -400,7 +398,7 @@ Active item: cyan gradient background + 2px cyan left bar. The Data badge shows 
 │ │☑ ● Unknown         5   │    chart)      │ Conf. 96%            │  │
 │ │☑ Starlink     11,161   │                │ 764×766 km · 98.2°   │  │
 │ │☐ Kessler mode          │                │ ✓ Matches catalog    │  │
-│ │Red clusters: Fengyun-1C│                │[Classify this][Data] │  │
+│ │Red clusters: Fengyun-1C│                │[Categorize this][Data]│  │
 │ │& 2009 collision debris │                │                      │  │
 │ └────────────────────────┘                └──────────────────────┘  │
 │ Showing N objects with public CelesTrak elements · as of …          │
@@ -412,9 +410,9 @@ Active item: cyan gradient background + 2px cyan left bar. The Data badge shows 
 - **Unknowns are approximated** (decided Nov 15): almost none have a public position (5 of 1,492), so `/objects/orbits` adds the 1,447 with all four orbital values as `group: 'approximate'`. Each is placed on an orbit built from its catalog perigee, apogee, inclination and period; the three angles the catalog doesn't have (orbit orientation and position along it) are made up from the NORAD ID, so a dot doesn't move between loads. Computed per request, never stored. A note under the globe says so.
 - **Alt × inclination chart:** every in-orbit object, perigee altitude (log scale) vs. inclination, with labeled clusters (sun-synchronous debris band, GEO belt, navigation MEO).
 
-**Classify**
+**Categorize dialog** (opened from the Globe's object card; prefilled with the selected object)
 ```
-│ CLASSIFICATION CONSOLE                                    UTC      │
+│ CATEGORIZATION CONSOLE                                    UTC      │
 │ Is it trash?                                                       │
 │ Pick a cataloged object to check the model, or type in any orbit.  │
 │ ┌ Form ───────────────────────┐ ┌ Verdict ─────────── Complete ──┐ │
@@ -424,12 +422,12 @@ Active item: cyan gradient background + 2px cyan left bar. The Data badge shows 
 │ │Inclin.ⓘ [98.2°]  Period [..]│ │             satellite.         │ │
 │ │Orbit LEO·sun-sync  e 0.001  │ │             ✓ Catalog agrees   │ │
 │ │Altitude band 764–766 km     │ │ What pushed the verdict  (orbit│ │
-│ │[      ◎ Classify          ] │ │ Inclination ──▰▰  +0.34   to   │ │
+│ │[      ◎ Categorize        ] │ │ Inclination ──▰▰  +0.34   to   │ │
 │ └─────────────────────────────┘ │ Perigee     ──▰   +0.22   scale│ │
 │                                 │ ← not trash      trash →   )   │ │
 │                                 └────────────────────────────────┘ │
 ```
-- States: idle → classifying (radar sweep) → result. The panel border glows in the verdict color.
+- States: idle → categorizing (radar sweep) → result. The panel border glows in the verdict color.
 - "What pushed the verdict" needs real per-prediction explanations; the bars in the mockup are illustrative only.
 
 **Data**
@@ -448,7 +446,7 @@ Active item: cyan gradient background + 2px cyan left bar. The Data badge shows 
 │ └──────────────────────────────────────────────────────────────────┘ │
 ```
 - Rows load once from `/objects`; AG Grid sorts, filters and paginates in the browser.
-- Row actions: show on globe (if it has an orbit), open in Classify.
+- Row actions: show on globe (if it has an orbit), categorize it (opens the Globe's Categorize dialog).
 - "Pull latest catalog" is admin only.
 
 **Findings**
@@ -473,9 +471,9 @@ Active item: cyan gradient background + 2px cyan left bar. The Data badge shows 
 Every number on this page comes from `report.json`.
 
 ### Cross-page links (a demo highlight)
-- Data row → Globe or Classify
-- Globe object card → Classify / Data
-- Classify with a catalog object → shows **catalog label vs. prediction**. A great live moment, especially when the model is wrong and you explain why.
+- Data row → Globe or the Categorize dialog
+- Globe object card → Categorize dialog / Data
+- Categorize with a catalog object → shows **catalog label vs. prediction**. A great live moment, especially when the model is wrong and you explain why.
 - Overview tiles → filtered Data views
 
 ---
@@ -513,8 +511,8 @@ Built lean: shared CSS classes instead of small components, one file per page, a
 
 - [x] **Theme:** `src/styles/_tokens.scss` (colors, fonts), `_base.scss` (starfield, basics), `_components.scss` (shared classes); dark Material theme
 - [x] **Shell:** sidebar in `app.html` with nav, model status (checked on login), user and log out
-- [x] **Routes:** Overview, Globe, Classify, Data, Findings, Admin. Home became Overview, Predict became Classify. Login restyled.
-- [x] **Pages:** wireframe layouts with placeholders. Globe and Data have dashed areas for Cesium and AG Grid. Classify shows the raw model output (no verdict until there's a trained model).
+- [x] **Routes:** Overview, Globe, Data, Findings, Admin. Home became Overview. Login restyled. Predict became a Categorize dialog on the Globe (Nov 22).
+- [x] **Pages:** wireframe layouts with placeholders. Globe and Data have dashed areas for Cesium and AG Grid. The Categorize dialog shows the raw model output (no verdict until there's a trained model).
 - [x] **States:** `.placeholder` (empty) and `.placeholder.error`
 - Left for later: stat-tile values, nav badges, the verdict style, the page header with snapshot date and UTC clock
 
@@ -548,13 +546,13 @@ Built lean: shared CSS classes instead of small components, one file per page, a
 - [x] AG Grid (lazy-loaded route), every in-orbit object from `/objects`, sort and 50-row pages, themed from the tokens
 - [x] Search by name, NORAD ID or launch; filter chips with counts (All, Trash, Not trash, Model disagrees, Unknown). The chip is in the URL (`/data?filter=unknown`) so other pages can link to a view.
 - [x] Model and confidence columns hidden until objects have predictions; "Model disagrees" disabled until then
-- [ ] Row actions: show on globe, open in Classify
+- [ ] Row actions: show on globe, categorize
 - [ ] CSV export, admin "Pull latest catalog" button (needs step 2b)
 
 **4. Overview page**
 - [x] Tiles from `/summary`: in orbit, trash share, unknown; each links to its Data filter. Balanced accuracy waits for the model.
 - [ ] Trash share by orbit bars (the data is already in `/summary`)
-- [ ] "N new since model v1" line, Recent classifications (need the model)
+- [ ] "N new since model v1" line, Recent categorizations (need the model)
 
 **5. Globe page**
 - [x] Cesium (lazy-loaded), stylized: dark globe, cyan coastline outlines, a very faint lat/long grid, edge glow, transparent background. Coastlines are Natural Earth 1:110m (public domain, 140 KB) in `frontend/public/data/coastlines.json`. No account, token or credits needed (the Cesium logo is hidden).
@@ -570,7 +568,11 @@ Built lean: shared CSS classes instead of small components, one file per page, a
 - [ ] Once there's data: smoother satellite motion (update every second instead of every 5) and the selected object's orbit drawn as a faint ring
 - [ ] Altitude × inclination chart (needs `/objects/scatter`)
 
-**6. Classify page:** picking a catalog object fills the inputs and shows its catalog label
+**6. Categorize dialog (Nov 22)**
+- [x] Merged into the Globe: the object card's button opens a dialog with **Catalog object** (search by name or NORAD ID) or **Enter an orbit**
+- [x] With an object selected on the globe, the dialog opens with its orbit filled in
+- [x] Picking a catalog object fills the inputs and shows its catalog label; editing a value by hand drops the catalog link
+- [x] Objects with no orbital values can't be submitted
 
 **7. Model (team session)**
 - [ ] Decide the items in §4, "For the team training session"
@@ -578,7 +580,7 @@ Built lean: shared CSS classes instead of small components, one file per page, a
 - [ ] Write `report.json`; load the model in Flask; named-field `/predict`
 - [ ] Flask `/predict/batch` + `/model/info`; score all in-orbit objects
 
-**8. Wire predictions in:** verdicts on Classify (plus the `classifications` collection), prediction columns on Data, Findings from `report.json`, globe colors by prediction
+**8. Wire predictions in:** verdicts in the Categorize dialog (plus the `categorizations` collection), prediction columns on Data, Findings from `report.json`, globe colors by prediction
 
 **9. Polish:** §7
 
@@ -589,7 +591,7 @@ Built lean: shared CSS classes instead of small components, one file per page, a
 - [ ] Training items: §4, "For the team training session"
 - [ ] Quirky touches B and E: yes or no?
 - [ ] Deploy target: confirm Heroku (`backend/.env.example` already points at MongoDB Atlas)
-- [ ] "Recent classifications": per user or for the whole team?
+- [ ] "Recent categorizations": per user or for the whole team?
 - [ ] Should a live pull reject the whole SATCAT file over one bad row? Right for the seed, but for a pull it means one malformed row from CelesTrak blocks every update.
 - [ ] Should `resources/` (course report, course overview PDF, deliverable drafts) be in the repo? It's tracked and not in `.gitignore`.
 

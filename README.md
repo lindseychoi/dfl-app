@@ -1,6 +1,6 @@
 # DFL App
 
-**Is It Trash** classifies objects in Earth orbit as trash or not trash from their orbit alone, using the public CelesTrak satellite catalog. It's a full-stack app with an Angular + Angular Material frontend, an Express + MongoDB API, and a Python (Flask) service for machine learning. Design decisions and the build checklist are in [`plan.md`](plan.md).
+**Is It Trash** categorizes objects in Earth orbit as trash or not trash from their orbit alone, using the public CelesTrak satellite catalog. It's a full-stack app with an Angular + Angular Material frontend, an Express + MongoDB API, and a Python (Flask) service for machine learning. Design decisions and the build checklist are in [`plan.md`](plan.md).
 
 Built by **Lindsey Choi**, **Forrest Miller** and **Des**.
 
@@ -9,9 +9,9 @@ What's in it so far:
 - JWT login with bcrypt password hashing, and `admin` and `user` roles
 - The CelesTrak catalog (71,231 objects) in MongoDB, each labeled trash, not trash or unknown by the rule in `shared/trash-definition.json`, and served to the frontend through `/objects` and `/summary`
 - A seed script that creates the admin login and loads the frozen catalog snapshot
-- An Angular app with a dark theme: login page, sidebar, route guards, an interceptor that adds the token and logs out on a 401, and the Overview, Globe, Classify, Data and Findings pages (most still placeholders)
+- An Angular app with a dark theme: login page, sidebar, route guards, an interceptor that adds the token and logs out on a 401, and the Overview, Globe, Data and Findings pages, with a Categorize dialog on the Globe (most still placeholders)
 - A Cesium globe that plots objects from their CelesTrak orbital elements, with positions computed in a web worker. It has no data until the first catalog pull.
-- A Python ML service with a `/predict` endpoint, wired all the way through to the Classify page. The model is a placeholder until training.
+- A Python ML service with a `/predict` endpoint, wired all the way through to the Globe's Categorize dialog. The model is a placeholder until training.
 - CI (GitHub Actions) for all three parts, and a Heroku build script
 
 ## How I set it up
@@ -43,7 +43,7 @@ Angular (:4200) ──► Express API (:3000) ──► ML service (:8000)
 
 ```
 frontend/            Angular app
-  src/app/pages/       Login, Overview, Globe, Classify, Data, Findings, and an admin-only example page
+  src/app/pages/       Login, Overview, Globe (with its Categorize dialog), Data, Findings, and an admin-only example page
   src/app/components/  Shared confirm/alert dialog
   src/app/models/      Interfaces and shared constants
   src/app/services/    API calls and login state
@@ -68,7 +68,7 @@ ml/                  Python ML service (Flask)
   data/                The frozen CelesTrak catalog snapshot everyone trains on
   scripts/             Data profiling
   tests/               pytest tests
-space_debris_classifier.py   Training script (not wired into ml/app yet)
+space_debris_categorizer.py   Training script (not wired into ml/app yet)
 plan.md              Design decisions and the build checklist
 .github/workflows/   CI pipeline
 ```
@@ -89,12 +89,12 @@ plan.md              Design decisions and the build checklist
 
 - **Login:** the Login page → `AuthService.login()` → `POST /auth/login` → bcrypt check and a signed JWT → token, role and email saved in signals and `localStorage` → Overview.
 - **Any logged-in call:** `authInterceptor` adds the token → the `authenticate` middleware checks it → the route. A 401 anywhere except `/auth` logs the user out.
-- **Classify:** `Classify.submit()` → `POST /ml/predict` → `ml.controller` checks the shape → `ml.service` calls Flask with the API key → `predict()` → the result comes back the same way.
+- **Categorize:** `CategorizeDialog.submit()` → `POST /ml/predict` → `ml.controller` checks the shape → `ml.service` calls Flask with the API key → `predict()` → the result comes back the same way.
 - **Globe:** `CatalogService.orbits()` → one point per object → the elements go to `orbit.worker.ts`, which sends back positions every 5 seconds → `restyle()` applies the layer toggles, Kessler mode and colors.
 
 ### Before you change code
 
-- **Feature order is a contract.** Classify sends `[perigee, apogee, inclination, period]`, the same order as `FEATURES` in `space_debris_classifier.py`.
+- **Feature order is a contract.** The Categorize dialog sends `[perigee, apogee, inclination, period]`, the same order as `FEATURES` in `space_debris_categorizer.py`.
 - **`shared/` and `ml/data/` must ship next to `backend/`.** The backend finds the trash rule and the seed finds the catalog CSV by paths relative to the compiled files.
 - **`backend/src/main.ts` starts the server when it's imported,** so tests can't import `app` from it as it is.
 
@@ -110,7 +110,7 @@ make seed                             # create the admin login and load the cata
 make dev                              # API on :3000, Angular on :4200, ML service on :8000
 ```
 
-Open http://localhost:4200 and log in with the email and password you set for the admin. The sidebar shows whether the ML service is up, and the Classify page runs the model.
+Open http://localhost:4200 and log in with the email and password you set for the admin. The sidebar shows whether the ML service is up, and the Categorize button on the Globe runs the model.
 
 ### Environment variables
 

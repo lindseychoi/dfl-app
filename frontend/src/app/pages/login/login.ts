@@ -10,7 +10,7 @@ import { AuthService } from '../../services/auth.service';
   template: `
     <section class="hero">
       <div class="rings" aria-hidden="true"><span></span><span></span><span></span></div>
-      <span class="eyebrow">Orbital debris classification</span>
+      <span class="eyebrow">Orbital debris categorization</span>
       <h1>Is it <em>trash?</em></h1>
       <p class="muted">
         Is that object in orbit a working satellite or space junk? A model trained on the public
@@ -34,7 +34,7 @@ import { AuthService } from '../../services/auth.service';
       <button class="btn" type="submit" [disabled]="form.invalid">Sign in</button>
     </form>
 
-    <footer class="dim">Catalog data courtesy of CelesTrak · Educational classifier, not an operational tracking system</footer>
+    <footer class="dim">Catalog data courtesy of CelesTrak · Educational categorizer, not an operational tracking system</footer>
   `,
   styles: `
     :host {
