@@ -10,7 +10,7 @@ export const routes: Routes = [
   { path: '', component: Login, pathMatch: 'full', canActivate: [guestGuard] },
   { path: 'overview', component: Overview, canActivate: [authGuard] },
   // Lazy-loaded so Cesium (several MB) only downloads when someone opens the globe.
-  { path: 'globe', loadComponent: () => import('./pages/globe/globe').then((m) => m.Globe), canActivate: [authGuard] },
+  { path: 'categorize', loadComponent: () => import('./pages/globe/globe').then((m) => m.Globe), canActivate: [authGuard] },
   // Lazy-loaded so AG Grid only downloads when someone opens the table.
   { path: 'data', loadComponent: () => import('./pages/data/data').then((m) => m.Data), canActivate: [authGuard] },
   { path: 'findings', component: Findings, canActivate: [authGuard] },

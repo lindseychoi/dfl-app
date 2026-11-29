@@ -7,9 +7,9 @@ A web app that categorizes objects in Earth orbit as **TRASH** or **NOT TRASH** 
 | | |
 |---|---|
 | **Done** | Phase 0 styled skeleton · data profiled · training snapshot frozen in the repo · step 2a: seed, `/objects*`, `/summary`, backend tests, shared database seeded · frozen GP elements, so the globe has positions |
-| **Next** | Backend (Forrest): step 2b, the live pull. Frontend: the Data page (step 3) and Overview (step 4), since `/objects` and `/summary` exist. |
+| **Next** | Backend (Forrest): step 2b, the live pull. Model: step 7, v1 and the Flask side, then wiring predictions in (step 8). |
 | **Waiting on** | Nothing for the frontend |
-| **Later, as a team** | Training the model (§4, "For the team training session") |
+| **Later, as a team** | Confirm v1's default settings (§4, "For the team training session"); training from the Admin page (step 9) |
 
 **How to read this plan:** §1–2 are the what and why. §3–6 are the design (data, model, API, frontend). §9 is the build checklist and points back to the design sections. The wireframes in §6 use **sample numbers**; real values come from the data.
 
@@ -30,9 +30,10 @@ The demo has to:
 |---|---|
 | Login | Sign in (existing auth) |
 | Overview | Landing page after login: catalog and model summary, recent categorizations |
-| Globe | Cesium globe of objects with public positions, plus an altitude × inclination chart toggle. The object card opens the **Categorize** dialog: pick a catalog object (or the selected one) or enter an orbit, and get a verdict. |
+| Categorize | Cesium globe of objects with public positions, plus an altitude × inclination chart toggle. The object card opens the **Categorize** dialog: pick a catalog object (or the selected one) or enter an orbit, and get a verdict. |
 | Data | AG Grid table of every in-orbit object with its label and prediction |
 | Findings | The report: metrics, baseline, errors, limitations |
+| Admin | Admins only. How the model is trained, training new versions, comparing runs and promoting one (§4, "Training design"); later the catalog pull button |
 
 ---
 
@@ -45,20 +46,22 @@ The demo has to:
 | Layout | Keep the **sidebar** and panels |
 | Mockup improvements | All five: real content, richer verdict, fuller sidebar, finer detail, domain-specific wording |
 | Globe | **Real positions** from CelesTrak GP groups (active satellites + 3 debris events). Unknowns, which have none, are **approximated** from their orbit shape and labeled as such (§6, Globe notes). |
-| Chart | **Altitude × inclination** scatter of all in-orbit objects, as a **toggle on the Globe page** |
+| Chart | **Altitude × inclination** scatter of all in-orbit objects, as a **toggle on the Categorize page** |
 | Grid | AG Grid, **loaded once in the browser** with pagination (no server-side paging) |
 
 ### Data and model
 | Topic | Decision |
 |---|---|
-| Data source | **CelesTrak only** (see §3 for why not Space-Track) |
+| Data source | **CelesTrak only** (see §3, "Why CelesTrak") |
 | What counts as trash | **Debris, spent rocket bodies and dead satellites** (full rule in §4) |
 | Training set | **In-orbit objects only** (not decayed, orbiting Earth) |
 | Features | **4 orbital values only:** perigee, apogee, inclination, period. **No RCS.** |
 | Blank-status payloads | **Unknown** (1,439, mostly launched before 2000). The model makes predictions for them. |
 | Partially operational payloads | **Not trash** |
 | Objects with no orbital values | Kept in the table, flagged "no orbit data"; never trained on or scored |
-| Training data | **One frozen snapshot in the repo,** `ml/data/satcat-2026-11-03.csv`, so the whole team trains on the same file |
+| Training data | **One frozen snapshot in the repo,** `ml/data/satcat-2026-11-03.csv`, so the whole team trains on the same file. Every training run uses it, including runs from the Admin page. |
+| Training | **From the Admin page** (background run, compare, Promote), with a **committed v1** as the fallback. Flask trains, Express stores in Mongo (§4, "Training design"). |
+| Deploy target | **Heroku** |
 | Raw pull storage | **None.** Pulls only update the `objects` collection. |
 
 ### Process
@@ -72,12 +75,8 @@ The demo has to:
 
 ## 3. Data
 
-### Why not Space-Track
-Space-Track's user agreement says:
-
-> "The User agrees not to transfer any data or technical information received from this website… including the analysis of data, to any other entity without prior express approval."
-
-Showing their data (or model predictions built from it) to a professor or classmates counts as transferring it. The agreement also forbids sharing login credentials, so they can't sit in a shared `.env`. Approval is possible through their **Data Requests** page but may not arrive before the demo.
+### Why CelesTrak
+CelesTrak publishes the catalog and orbital elements openly, with no account, so the data and the predictions built from it can be shown to a professor and classmates. Nothing needs a personal login, so nothing sensitive sits in a shared `.env`.
 
 ### CelesTrak sources
 
@@ -122,7 +121,11 @@ Showing their data (or model predictions built from it) to a professor or classm
 
 **`snapshots`**: one record per data load (seed or pull): source, status (running / done / failed), start and finish times, rows read / inserted / updated, how many have orbits, error if any.
 
-**`categorizations`**: runs from the Categorize dialog on the Globe (inputs, NORAD ID if picked, result, model version, user, time). Feeds "Recent categorizations" on Overview. Added with the verdicts (§9 step 8).
+**`trainingRuns`**: one per training run (§4, "Training design"): version (`v1`, `v2`, ...), status (running / done / failed), stage, settings, who started it, start and finish times, its `report.json`, whether it's live, and the error if any. v1 is recorded from Flask's committed report.
+
+**`modelFiles`**: one compressed model file per run (~5.5 MB, under Mongo's 16 MB document limit, so no GridFS), kept apart from `trainingRuns` so listing runs never loads the files. Retention rule in §4.
+
+**`categorizations`**: runs from the Categorize dialog (inputs, NORAD ID if picked, result, model version, user, time). Feeds "Recent categorizations" on Overview. Added with the verdicts (§9 step 8).
 
 ### The trash rule lives in one file
 Express needs the rule to store `label`; the training script needs it to train. Both read **`shared/trash-definition.json`**, so they can't drift apart:
@@ -194,12 +197,13 @@ Training uses in-orbit objects only: not decayed, orbit center Earth, with all 4
 - Largest launch group: Fengyun-1C (`1999-025`) with **2,316** debris pieces; Cosmos 2251 (`1993-036`) has 611. The train/test split must be grouped by launch.
 - In-orbit rows are 3.3 MB as CSV, so loading the grid in the browser is fine.
 
-### Fixes needed in `space_debris_categorizer.py`
-1. **Labels:** it maps rocket bodies to not trash. Read the rule from `shared/trash-definition.json` instead.
-2. **The train/test split leaks:** `GroupShuffleSplit` only runs when NORAD IDs repeat, which they never do, so it falls back to a random split and debris from the same breakup lands in both train and test. **Group by launch** (`launchGroup`). Expect a lower score, and report both numbers.
-3. **Never use names or IDs as features.** Debris names contain "DEB".
-4. **Write `report.json`** next to the model instead of only printing to the console.
-5. Replace the placeholder in `ml/app/services/predict.py` with the real model. (`pandas`, `scikit-learn` and `joblib` are already in `ml/requirements.txt`.)
+### Fixes to `space_debris_categorizer.py` (1–5 done Nov 26)
+1. **Labels:** it mapped rocket bodies (and dead payloads) to not trash. It now reads the rule from `shared/trash-definition.json`, the same rule as `labelFor` in the backend. Unknowns are left out of training and predicted afterwards.
+2. **Rows:** it trained on every catalog row, including ~34k decayed objects. It now uses only in-orbit objects (no decay date, orbit center `EA`) with all four orbital values, the same rows the app scores. The imputer is gone, since nothing is missing.
+3. **The train/test split leaked:** `GroupShuffleSplit` only ran when NORAD IDs repeat, which they never do, so it fell back to a random split. It now splits **by launch** (`OBJECT_ID` without the piece letter) and also reports the random split for comparison.
+4. **Never use names or IDs as features.** Debris names contain "DEB". (Only the four orbital values are used.)
+5. **Writes `report.json`** next to the model (default `ml/models/model.joblib`), in the shape below plus a `counts` block. `mostConfidentTrash` lists the unknowns the model is surest are trash.
+6. Replace the placeholder in `ml/app/services/predict.py` with the real model. (`pandas`, `scikit-learn` and `joblib` are already in `ml/requirements.txt`.)
 
 ### `report.json` (drives the Findings page; no hard-coded numbers in the UI)
 ```json
@@ -223,11 +227,67 @@ Training uses in-orbit objects only: not decayed, orbit center Earth, with all 4
 }
 ```
 
-### Training approach options
-- **Option 1, simplest:** train locally with the script, ship `model.joblib` + `report.json` with the Flask service.
-- **Option 2:** same, but the script uploads both to Mongo with a version number, so Findings can show version history.
-- **Option 3:** train from the app as a background job with live progress and an admin **Promote** step. Most impressive, most risk.
-- Heroku (suggested by the `Procfile`) has a **30-second request timeout** and **deletes files written at runtime**, so never train inside a web request or save models to disk at runtime.
+### Training design (decided Nov 26)
+
+Training happens **from the Admin page**, with a committed **v1 model as the fallback**. This is option 3 from the original options (train locally and ship the file; upload versions to Mongo; train in the app), with option 1 kept as the safety net.
+
+**Fixed choices**
+- **Training data is always the frozen Nov 3 snapshot** (`ml/data/satcat-2026-11-03.csv`). Runs differ only in their settings, so their scores can be compared directly. Live pulls refresh what the app *shows* and what gets *scored*, never what the model trains on.
+- **Flask trains and Express stores.** Flask still never gets database credentials. It hands the finished model file and its report to Express, and Express writes them to Mongo. The dataset never moves: the CSV ships with the ML service.
+- **Deployment is Heroku.** Its two limits shape everything below: requests die after **30 seconds**, and files written at runtime are **deleted** on every restart (at least daily).
+- **One training function.** The training code moves from `space_debris_categorizer.py` into the ML service (`ml/app/training.py`). The Admin page and a command-line script (`ml/scripts/train.py`) both call it, so a run from the UI and one from the terminal give identical results for the same settings. `shared/trash-definition.json` has to ship with the ML service too.
+
+**The v1 fallback**
+- `ml/models/model.joblib` + `report.json` are trained from the terminal with the default settings and **committed** (about 5.5 MB compressed).
+- Flask loads v1 at startup, every time. So right after a deploy or a restart, or when Mongo is unreachable, the app still has a working model.
+- v1 shows up in the Admin runs list as "v1 · committed fallback". Promoting it rolls back to it.
+
+**Settings a run can change** (the open team-session choices become settings, with these defaults)
+
+| Setting | Options | Default (= v1) |
+|---|---|---|
+| Starlink | Train on it · leave it out of training | Train on it. Every report also scores the test set **without Starlink**, whatever the setting. |
+| Blank-status payloads | Unknown (not trained on) · trash | Unknown, matching how the app labels them |
+| Trees | 50–500 | 200 |
+| Test share | 10–30% of launches | 20% |
+
+Fixed in every run: the four orbital features, the trash rule file, the split by launch, the random-split comparison, the baseline and random seed 42.
+
+**How a run works**
+```
+Admin page → POST /admin/models/train { settings }                  (Express, admins only)
+  Express: refuse if a run is already going; create trainingRuns { version: v2, status: running }
+  Express → Flask POST /train { runId, settings }  ← 202 right away; training starts in a background thread
+  Express polls Flask GET /train/:runId every 2 s  ← { stage: loading | splitting | training | evaluating | done | failed }
+  When done: Express → Flask GET /train/:runId/result  ← model file (compressed) + report.json
+             Express stores the file in modelFiles and the report on the run; marks the run done
+  Admin page polls GET /admin/models/runs/:id for the stage, then shows the scores
+```
+- **Background, not in the request:** a run takes ~11 s on a laptop and will be slower on a Heroku dyno. It must never sit inside one request.
+- **One run at a time:** this keeps a dyno's memory (512 MB on the basic plan) safe. Check peak memory on Heroku before the demo.
+- **Flask state lives in memory,** so gunicorn has to run with **one worker** (`--workers 1`). Otherwise a poll can land on a worker that never heard of the run.
+- **A dyno restart mid-run loses it.** Express marks a run `failed` if Flask stops knowing about it, or after 5 minutes with no progress, so nothing stays `running` forever. That's the same problem the catalog pull has (§9 step 2b).
+- **Finalize on read:** if Express restarts while polling, the next `GET /admin/models/runs/:id` picks the run back up, so the admin page finishes it.
+
+**Promote (making a run live)**
+```
+Admin page → POST /admin/models/:version/promote
+  Express: mark it live in trainingRuns; send its model file to Flask PUT /model
+  Flask: load it and answer /model/info with the new version
+  Express: start the scoring job (§3, "Scoring and storing predictions"): everything whose
+           prediction.modelVersion doesn't match is re-scored in batches of 1,000
+```
+- **After a Flask restart** Flask is back on v1 while Mongo says v2 is live. Express checks `GET /model/info` on its own startup and on every `/ml/health` call (the sidebar status check after login), and sends the live model back when the versions differ. Until then predictions come from v1. That's never broken, just older.
+- **Findings and Overview** read the **live** run's report through `GET /report`, so the numbers always match the model that's answering.
+- **Only our own models get loaded.** A model file is a pickle, which can run code when loaded. Flask only loads files it trained itself or that came back from Express's `modelFiles`, and there's no upload button.
+- **Retention:** keep v1, the live run and the 10 most recent runs. Older model files are deleted (their reports stay, so the runs list keeps its history). At ~5.5 MB each this stays well inside Atlas's free 512 MB.
+
+**The Admin page** (replaces the placeholder)
+1. **How we train:** a write-up of the live model's approach: which rows (in Earth orbit, all four orbital values, trash rule from `shared/trash-definition.json`), features, split by launch and why, and the live settings. It's built from the live run's report and settings, so it can't drift from what was actually trained. The reasoning (why launch groups, why no names or RCS) is fixed text that comes from this section.
+2. **Train a new version:** the settings form with the defaults filled in, and a Train button that shows the stages while it runs.
+3. **Runs:** version, when, who, settings, then the balanced accuracy split by launch next to the random split, the baseline, recall on dead payloads and the no-Starlink score. The live version gets a badge, and the others get **Promote** buttons.
+
+**What the class sees:** an admin picks a setting (say, leave Starlink out), presses Train, watches the stages, compares the result with v1 in the runs list, and promotes it. Then the Data page's model column and the globe colors update as scoring finishes.
 
 ### Questions the class will ask
 - *Why predict a label the catalog already has?* For the **unknowns** (unknown type or status), **new objects** not identified yet, and **spotting dead satellites** from orbit alone.
@@ -235,9 +295,9 @@ Training uses in-orbit objects only: not decayed, orbit center Earth, with all 4
 - *Limitations:* it's a categorizer, not a detection system. Catalog status can lag reality. Confidence isn't calibrated. Unknowns can't be scored.
 
 ### For the team training session
-- [ ] **Starlink dominance:** train on everything and also report metrics **excluding Starlink** (recommended), or cap / downweight it?
-- [ ] **Blank-status payloads:** keep as unknowns (how the app stores them), or label them trash for training?
-- [ ] **Training approach:** option 1, 2 or 3? Does the professor want to see it train live?
+- [ ] **Starlink dominance:** now a training setting. Confirm v1's default (train on it, and always report the score without it).
+- [ ] **Blank-status payloads:** now a training setting. Confirm v1's default (unknown, not trained on).
+- [x] **Training approach:** train from the Admin page, with a committed v1 fallback (Nov 26, "Training design" above).
 - [ ] **"What pushed the verdict":** real per-prediction explanations (SHAP or tree contributions), or drop that panel?
 
 ---
@@ -253,11 +313,15 @@ Training uses in-orbit objects only: not decayed, orbit center Earth, with all 4
 | GET | `/objects/orbits` | Objects with GP data, for the globe. **Exact shape in the contract below.** |
 | GET | `/objects/scatter` | Compact altitude / inclination / label for all in-orbit objects (chart) |
 | GET | `/summary` | Overview tiles: counts calculated in Mongo, trash share by orbit type, latest snapshot date |
-| GET | `/report` | Active model's `report.json` (Findings) |
+| GET | `/report` | The live model's `report.json` (Findings, Overview) |
 | POST | `/ml/predict` | Existing route. Change the body from `features[]` to `{ perigee, apogee, inclination, period }` |
 | GET | `/ml/health` | Existing route. Powers "Model: online" |
 | POST | `/admin/catalog/pull` | Admin only. Starts a pull, returns 202 + snapshot ID |
 | GET | `/admin/catalog/pulls/:id` | Admin only. Pull progress and counts |
+| POST | `/admin/models/train` | Admin only. Starts a training run with `{ settings }`, returns 202 + run ID. Refused while a run is going. |
+| GET | `/admin/models/runs` | Admin only. Every run with settings and scores (no model files) |
+| GET | `/admin/models/runs/:id` | Admin only. One run's stage, then its report. Finishes the run if Express lost track of it. |
+| POST | `/admin/models/:version/promote` | Admin only. Makes a run live, sends it to Flask, starts re-scoring |
 
 ### Contract: `GET /api/v1/objects/orbits` (used by the Globe)
 The frontend is built against this shape (`frontend/src/app/models/orbit.model.ts`). The route returns `[]` until the first pull, and the Globe shows "No positions yet" until then.
@@ -297,7 +361,18 @@ Returns an array with one entry per object that has GP data:
 - Only include objects that have elements. The response can be large (thousands of objects), so keep gzip on.
 
 ### Flask additions (called only by Express)
-`POST /predict/batch` and `GET /model/info` (version).
+| Method | Route | Notes |
+|---|---|---|
+| POST | `/predict` | Named fields `{ perigee, apogee, inclination, period }` → `{ isTrash, confidence, modelVersion }` |
+| POST | `/predict/batch` | `[{ noradId, perigee, apogee, inclination, period }, …]` (~1,000 per call) → `[{ noradId, isTrash, confidence }, …]` |
+| GET | `/model/info` | `{ modelVersion }` of the model in memory |
+| GET | `/model/report` | The committed v1's `report.json`, so Express can record v1 |
+| PUT | `/model` | A model file from Express's `modelFiles` (the live one); Flask loads it |
+| POST | `/train` | `{ runId, settings }` → 202; trains in a background thread |
+| GET | `/train/:runId` | `{ stage, error? }` |
+| GET | `/train/:runId/result` | The finished model file + `report.json`; Flask drops them from memory once Express has them |
+
+Runs with one gunicorn worker (`--workers 1`), because training state is in memory (§4).
 
 ---
 
@@ -305,7 +380,7 @@ Returns an array with one entry per object that has GP data:
 
 ### Libraries to add
 - **AG Grid Community**, client-side row model with pagination. Revisit server-side paging only if the real payload is much bigger than a few MB compressed.
-- **Cesium**, lazy-loaded on the Globe route only (~3 MB+). Copy `Workers/`, `Assets/`, `ThirdParty/`, `Widgets/` via `angular.json` assets, set `CESIUM_BASE_URL`, include `widgets.css`, and turn off the default widgets (timeline, animation, base layer picker, geocoder, help).
+- **Cesium**, lazy-loaded on the Categorize route only (~3 MB+). Copy `Workers/`, `Assets/`, `ThirdParty/`, `Widgets/` via `angular.json` assets, set `CESIUM_BASE_URL`, include `widgets.css`, and turn off the default widgets (timeline, animation, base layer picker, geocoder, help).
 - **satellite.js**: computes current positions from GP data, in a **web worker**
 - A small charting option for the scatter (or plain SVG/canvas)
 
@@ -335,7 +410,7 @@ Glow is reserved for: active nav, primary buttons, status dots, and the verdict.
 │ ◎ IS IT TRASH│  SECTION LABEL                    snapshot · UTC   │
 │              │                                                    │
 │ ▣ Overview   │  (page content)                                    │
-│ ◍ Globe      │                                                    │
+│ ◎ Categorize │                                                    │
 │ ▦ Data  29.4k│                                                    │
 │ ▥ Findings v1│                                                    │
 │              │                                                    │
@@ -388,7 +463,7 @@ Active item: cyan gradient background + 2px cyan left bar. The Data badge shows 
 │ └────────────────────────┘ └─────────────────────────────────────┘ │
 ```
 
-**Globe**
+**Categorize** (the globe page; sidebar tab and `/categorize` route since Nov 22)
 ```
 │ ┌ View ──────────────────┐                ┌ ENVISAT ───── TRASH ┐  │
 │ │[Globe][Alt × incl.]    │                │ NORAD 27386·2002-009A│  │
@@ -406,11 +481,11 @@ Active item: cyan gradient background + 2px cyan left bar. The Data badge shows 
 - **Layers are by verdict** (the same split as the colors), not by CelesTrak GP group: the groups were a download detail, "active" was almost all not trash, and Cosmos 2251 / Iridium 33 are one event. The group still shows on the object card as its source.
 - **Starlink toggle:** Starlink is over half the points; hiding it makes the rest readable.
 - **Kessler mode:** dims everything that isn't trash.
-- **Coverage gap:** CelesTrak's GP groups cover the active satellites and 3 debris events, so ~13,600 in-orbit trash objects (most debris, all rocket bodies, dead satellites) have no position. The globe shows ~14% trash against 46% in the catalog. CelesTrak has no bulk file for the rest: its Special Data Request form allows 100 objects per request and 10 requests a day, and it points bulk users to Space-Track.
+- **Coverage gap:** CelesTrak's GP groups cover the active satellites and 3 debris events, so ~13,600 in-orbit trash objects (most debris, all rocket bodies, dead satellites) have no position. The globe shows ~14% trash against 46% in the catalog. CelesTrak has no bulk file for the rest: its Special Data Request form allows 100 objects per request and 10 requests a day.
 - **Unknowns are approximated** (decided Nov 15): almost none have a public position (5 of 1,492), so `/objects/orbits` adds the 1,447 with all four orbital values as `group: 'approximate'`. Each is placed on an orbit built from its catalog perigee, apogee, inclination and period; the three angles the catalog doesn't have (orbit orientation and position along it) are made up from the NORAD ID, so a dot doesn't move between loads. Computed per request, never stored. A note under the globe says so.
 - **Alt × inclination chart:** every in-orbit object, perigee altitude (log scale) vs. inclination, with labeled clusters (sun-synchronous debris band, GEO belt, navigation MEO).
 
-**Categorize dialog** (opened from the Globe's object card; prefilled with the selected object)
+**Categorize dialog** (opened from the globe's object card; prefilled with the selected object)
 ```
 │ CATEGORIZATION CONSOLE                                    UTC      │
 │ Is it trash?                                                       │
@@ -446,7 +521,7 @@ Active item: cyan gradient background + 2px cyan left bar. The Data badge shows 
 │ └──────────────────────────────────────────────────────────────────┘ │
 ```
 - Rows load once from `/objects`; AG Grid sorts, filters and paginates in the browser.
-- Row actions: show on globe (if it has an orbit), categorize it (opens the Globe's Categorize dialog).
+- Row actions: show on globe (if it has an orbit), categorize it (opens the Categorize dialog on the globe).
 - "Pull latest catalog" is admin only.
 
 **Findings**
@@ -471,7 +546,7 @@ Active item: cyan gradient background + 2px cyan left bar. The Data badge shows 
 Every number on this page comes from `report.json`.
 
 ### Cross-page links (a demo highlight)
-- Data row → Globe or the Categorize dialog
+- Data row → the globe or the Categorize dialog
 - Globe object card → Categorize dialog / Data
 - Categorize with a catalog object → shows **catalog label vs. prediction**. A great live moment, especially when the model is wrong and you explain why.
 - Overview tiles → filtered Data views
@@ -511,7 +586,7 @@ Built lean: shared CSS classes instead of small components, one file per page, a
 
 - [x] **Theme:** `src/styles/_tokens.scss` (colors, fonts), `_base.scss` (starfield, basics), `_components.scss` (shared classes); dark Material theme
 - [x] **Shell:** sidebar in `app.html` with nav, model status (checked on login), user and log out
-- [x] **Routes:** Overview, Globe, Data, Findings, Admin. Home became Overview. Login restyled. Predict became a Categorize dialog on the Globe (Nov 22).
+- [x] **Routes:** Overview, Categorize, Data, Findings, Admin. Home became Overview. Login restyled. Nov 22: Predict became a dialog on the globe page, and that page was renamed Globe → Categorize (`/categorize`).
 - [x] **Pages:** wireframe layouts with placeholders. Globe and Data have dashed areas for Cesium and AG Grid. The Categorize dialog shows the raw model output (no verdict until there's a trained model).
 - [x] **States:** `.placeholder` (empty) and `.placeholder.error`
 - Left for later: stat-tile values, nav badges, the verdict style, the page header with snapshot date and UTC clock
@@ -554,7 +629,7 @@ Built lean: shared CSS classes instead of small components, one file per page, a
 - [ ] Trash share by orbit bars (the data is already in `/summary`)
 - [ ] "N new since model v1" line, Recent categorizations (need the model)
 
-**5. Globe page**
+**5. Categorize page (the globe)**
 - [x] Cesium (lazy-loaded), stylized: dark globe, cyan coastline outlines, a very faint lat/long grid, edge glow, transparent background. Coastlines are Natural Earth 1:110m (public domain, 140 KB) in `frontend/public/data/coastlines.json`. No account, token or credits needed (the Cesium logo is hidden).
 - [x] Data wiring: `CatalogService.orbits()`, the `OrbitObject` type, positions computed in a web worker every 5 seconds
 - [x] Points colored by prediction, else catalog label; layer toggles, Kessler mode, click to select
@@ -569,20 +644,32 @@ Built lean: shared CSS classes instead of small components, one file per page, a
 - [ ] Altitude × inclination chart (needs `/objects/scatter`)
 
 **6. Categorize dialog (Nov 22)**
-- [x] Merged into the Globe: the object card's button opens a dialog with **Catalog object** (search by name or NORAD ID) or **Enter an orbit**
+- [x] Merged into the globe page: the object card's button opens a dialog with **Catalog object** (search by name or NORAD ID) or **Enter an orbit**
 - [x] With an object selected on the globe, the dialog opens with its orbit filled in
 - [x] Picking a catalog object fills the inputs and shows its catalog label; editing a value by hand drops the catalog link
 - [x] Objects with no orbital values can't be submitted
 
-**7. Model (team session)**
-- [ ] Decide the items in §4, "For the team training session"
-- [ ] Apply the script fixes in §4; compare random vs. grouped split, baseline, per-kind recall
-- [ ] Write `report.json`; load the model in Flask; named-field `/predict`
-- [ ] Flask `/predict/batch` + `/model/info`; score all in-orbit objects
+**7. Model v1 and Flask** (design in §4, "Training design")
+- [x] Apply the script fixes in §4; compare random vs. grouped split, baseline, per-kind recall (Nov 26)
+- [x] Write `report.json` (Nov 26)
+- [ ] Move the training code into `ml/app/training.py` with the settings from §4 (Starlink, blank-status payloads, trees, test share) and the no-Starlink score; `ml/scripts/train.py` as the command line; ship `shared/trash-definition.json` with the ML service
+- [ ] Confirm v1's defaults with the team (§4, "For the team training session")
+- [ ] Train v1 from the terminal and commit `ml/models/model.joblib` (compressed) + `report.json`: the fallback
+- [ ] Flask: load v1 at startup; named-field `/predict`, `/predict/batch`, `/model/info`, `/model/report`
+- [ ] Express: scoring job (§3), run after the seed and after each promote; `GET /report`
 
-**8. Wire predictions in:** verdicts in the Categorize dialog (plus the `categorizations` collection), prediction columns on Data, Findings from `report.json`, globe colors by prediction
+**8. Wire predictions in:** verdicts in the Categorize dialog (plus the `categorizations` collection), prediction columns on Data, Findings and Overview from `GET /report`, globe colors by prediction
 
-**9. Polish:** §7
+**9. Training from the Admin page** (design in §4, "Training design")
+- [ ] Mongo: `trainingRuns` and `modelFiles` (§3); record v1 from `/model/report`
+- [ ] Flask: `POST /train` (background thread, stages), `GET /train/:runId`, `GET /train/:runId/result`, `PUT /model`; gunicorn `--workers 1`
+- [ ] Express: `/admin/models/*` routes, the 2-second poll, failing stale runs, finalize on read, one run at a time
+- [ ] Promote: send the model to Flask, re-score; re-send the live model when `/model/info` shows Flask restarted on v1
+- [ ] Retention: v1, the live run and the 10 most recent model files
+- [ ] Admin page: "How we train", the settings form with stages, the runs list with Promote
+- [ ] On Heroku: time a run and check peak memory against the dyno's 512 MB
+
+**10. Polish:** §7
 
 ---
 
@@ -590,7 +677,7 @@ Built lean: shared CSS classes instead of small components, one file per page, a
 
 - [ ] Training items: §4, "For the team training session"
 - [ ] Quirky touches B and E: yes or no?
-- [ ] Deploy target: confirm Heroku (`backend/.env.example` already points at MongoDB Atlas)
+- [x] Deploy target: Heroku (Nov 26)
 - [ ] "Recent categorizations": per user or for the whole team?
 - [ ] Should a live pull reject the whole SATCAT file over one bad row? Right for the seed, but for a pull it means one malformed row from CelesTrak blocks every update.
 - [ ] Should `resources/` (course report, course overview PDF, deliverable drafts) be in the repo? It's tracked and not in `.gitignore`.

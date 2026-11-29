@@ -9,9 +9,9 @@ What's in it so far:
 - JWT login with bcrypt password hashing, and `admin` and `user` roles
 - The CelesTrak catalog (71,231 objects) in MongoDB, each labeled trash, not trash or unknown by the rule in `shared/trash-definition.json`, and served to the frontend through `/objects` and `/summary`
 - A seed script that creates the admin login and loads the frozen catalog snapshot
-- An Angular app with a dark theme: login page, sidebar, route guards, an interceptor that adds the token and logs out on a 401, and the Overview, Globe, Data and Findings pages, with a Categorize dialog on the Globe (most still placeholders)
+- An Angular app with a dark theme: login page, sidebar, route guards, an interceptor that adds the token and logs out on a 401, and the Overview, Categorize (the globe, plus its Categorize dialog), Data and Findings pages (most still placeholders)
 - A Cesium globe that plots objects from their CelesTrak orbital elements, with positions computed in a web worker. It has no data until the first catalog pull.
-- A Python ML service with a `/predict` endpoint, wired all the way through to the Globe's Categorize dialog. The model is a placeholder until training.
+- A Python ML service with a `/predict` endpoint, wired all the way through to the Categorize dialog. The model is a placeholder until training.
 - CI (GitHub Actions) for all three parts, and a Heroku build script
 
 ## How I set it up
@@ -43,7 +43,7 @@ Angular (:4200) ──► Express API (:3000) ──► ML service (:8000)
 
 ```
 frontend/            Angular app
-  src/app/pages/       Login, Overview, Globe (with its Categorize dialog), Data, Findings, and an admin-only example page
+  src/app/pages/       Login, Overview, Categorize (`pages/globe/`: the globe and its dialog), Data, Findings, and an admin-only example page
   src/app/components/  Shared confirm/alert dialog
   src/app/models/      Interfaces and shared constants
   src/app/services/    API calls and login state
@@ -65,7 +65,7 @@ ml/                  Python ML service (Flask)
   app/security.py      Shared API key check
   app/errors.py        Turns every error into JSON
   models/              Trained model files
-  data/                The frozen CelesTrak catalog snapshot everyone trains on
+  data/                Frozen CelesTrak catalog and globe positions (sources and contents: ml/data/README.md)
   scripts/             Data profiling
   tests/               pytest tests
 space_debris_categorizer.py   Training script (not wired into ml/app yet)
@@ -79,7 +79,7 @@ plan.md              Design decisions and the build checklist
 |---|---|
 | Add a backend resource | "Adding a resource" below |
 | Swap in the real model | "Adding a model" below |
-| Change the trash rule | `shared/trash-definition.json`, then re-seed with `--force` to relabel. `ml/scripts/profile_catalog.py` still hard-codes the rule. |
+| Change the trash rule | `shared/trash-definition.json`, then re-seed with `--force` to relabel and retrain with `space_debris_categorizer.py`, which reads the same file. `ml/scripts/profile_catalog.py` still hard-codes the rule. |
 | Change colors or fonts | `frontend/src/styles/_tokens.scss`, plus the hex copies at the top of `globe.ts` |
 | Change what the globe plots | `globe.ts` (`isTrash`, `restyle`) and `orbit.worker.ts` |
 | Change auth rules | `backend/src/middleware/auth.ts` and `frontend/src/app/guards/` |
@@ -110,7 +110,7 @@ make seed                             # create the admin login and load the cata
 make dev                              # API on :3000, Angular on :4200, ML service on :8000
 ```
 
-Open http://localhost:4200 and log in with the email and password you set for the admin. The sidebar shows whether the ML service is up, and the Categorize button on the Globe runs the model.
+Open http://localhost:4200 and log in with the email and password you set for the admin. The sidebar shows whether the ML service is up, and the Categorize button on the Categorize page's object card runs the model.
 
 ### Environment variables
 

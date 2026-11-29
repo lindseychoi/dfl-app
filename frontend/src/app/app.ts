@@ -17,7 +17,7 @@ export class App {
 
   protected readonly links = [
     { path: '/overview', label: 'Overview', icon: 'dashboard' },
-    { path: '/globe', label: 'Globe', icon: 'public' },
+    { path: '/categorize', label: 'Categorize', icon: 'radar' },
     { path: '/data', label: 'Data', icon: 'table_chart' },
     { path: '/findings', label: 'Findings', icon: 'insights' },
   ];
