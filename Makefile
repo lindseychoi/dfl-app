@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install dev backend frontend ml build test seed
+.PHONY: help install dev backend frontend ml build test seed train
 
 # The ML service runs from a virtual environment in ml/.venv. Windows puts its python in Scripts/, everything else in bin/.
 ifeq ($(OS),Windows_NT)
@@ -20,6 +20,7 @@ help:
 	@echo   make build     Build backend and frontend
 	@echo   make test      Run backend, frontend, and ML tests
 	@echo   make seed      Create or update the admin user and seed data
+	@echo   make train     Train and evaluate the models, then publish ml/models and the report figures
 
 install:
 	npm --prefix backend install
@@ -37,7 +38,7 @@ frontend:
 	npm --prefix frontend start
 
 ml:
-	cd ml && $(abspath $(VENV_PY)) -m flask --app app run --debug --port 8000
+	cd ml && "$(abspath $(VENV_PY))" -m flask --app app run --debug --port 8000
 
 build:
 	npm --prefix backend run build
@@ -46,7 +47,10 @@ build:
 test:
 	npm --prefix backend test
 	npm --prefix frontend test -- --watch=false
-	cd ml && $(abspath $(VENV_PY)) -m pytest
+	cd ml && "$(abspath $(VENV_PY))" -m pytest
 
 seed:
 	npm --prefix backend run seed
+
+train:
+	cd ml && "$(abspath $(VENV_PY))" -m training.train

@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dfl-app.local/schemas/is-it-trash-report-1.json",
+  "title": "Is It Trash model report, schema version 1",
+  "description": "Contract for ml/models/report.json. The trainer validates against it before publishing and ml/tests validates the shipped report. Consumers (the Findings page, batch rescoring) should read only fields listed here; other fields may change without a schema version bump. Rates are null when the slice lacks a class they need. Scores are per object unless inside a launchWeighted block. The ranked lists come from the held-out test set (rankedListsPopulation). Batch rescoring should compare releaseId, not modelVersion, which is a display name.",
+  "type": "object",
+  "required": ["schemaVersion", "modelVersion", "releaseId", "trainedAt", "snapshot", "definition", "features",
+               "split", "scoringUnit", "metrics", "featureImportances", "permutationImportances", "unknowns",
+               "rankedListsPopulation", "mostConfidentTrash", "mostConfidentMistakes", "comparison"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "modelVersion": {"type": "string"},
+    "releaseId": {"type": "string", "pattern": "^v[0-9]+-[0-9a-f]{12}$"},
+    "trainedAt": {"type": "string", "format": "date-time"},
+    "snapshot": {
+      "type": "object",
+      "required": ["source", "file", "rows"],
+      "properties": {"source": {"type": "string"}, "file": {"type": "string"}, "rows": {"$ref": "#/$defs/count"}}
+    },
+    "definition": {"type": "string"},
+    "features": {"const": ["PERIGEE", "APOGEE", "INCLINATION", "PERIOD"]},
+    "split": {"type": "string"},
+    "scoringUnit": {"type": "string"},
+    "metrics": {
+      "type": "object",
+      "required": ["balancedAccuracy", "baselineBalancedAccuracy", "groupedCvBalancedAccuracy",
+                   "groupedCvBalancedAccuracyStd", "randomSplitBalancedAccuracy", "launchWeightedBalancedAccuracy",
+                   "trashRecall", "notTrashRecall", "trashPrecision", "rocAuc", "prAuc", "support",
+                   "confusionMatrix", "recallByKind", "excludingStarlink", "excludingFengyun1c"],
+      "properties": {
+        "balancedAccuracy": {"$ref": "#/$defs/rate"},
+        "baselineBalancedAccuracy": {"$ref": "#/$defs/rate"},
+        "groupedCvBalancedAccuracy": {"$ref": "#/$defs/rate"},
+        "groupedCvBalancedAccuracyStd": {"type": "number", "minimum": 0},
+        "randomSplitBalancedAccuracy": {"$ref": "#/$defs/rate"},
+        "launchWeightedBalancedAccuracy": {"$ref": "#/$defs/rate"},
+        "launchYearBalancedAccuracy": {"$ref": "#/$defs/rate"},
+        "trashRecall": {"$ref": "#/$defs/rate"},
+        "notTrashRecall": {"$ref": "#/$defs/rate"},
+        "trashPrecision": {"$ref": "#/$defs/rate"},
+        "rocAuc": {"$ref": "#/$defs/rate"},
+        "prAuc": {"$ref": "#/$defs/rate"},
+        "support": {"$ref": "#/$defs/support"},
+        "confusionMatrix": {"$ref": "#/$defs/matrix"},
+        "recallByKind": {
+          "type": "object",
+          "propertyNames": {"enum": ["debris", "rocketBody", "deadPayload", "workingPayload"]},
+          "additionalProperties": {"$ref": "#/$defs/rate"}
+        },
+        "excludingStarlink": {"$ref": "#/$defs/sliceSummary"},
+        "excludingFengyun1c": {"$ref": "#/$defs/sliceSummary"}
+      }
+    },
+    "featureImportances": {"$ref": "#/$defs/perFeatureNumber"},
+    "permutationImportances": {
+      "type": "object",
+      "required": ["PERIGEE", "APOGEE", "INCLINATION", "PERIOD"],
+      "additionalProperties": {
+        "type": "object", "required": ["mean", "std"],
+        "properties": {"mean": {"type": "number"}, "std": {"type": "number", "minimum": 0}}
+      }
+    },
+    "unknowns": {
+      "type": "object",
+      "required": ["count", "predictedTrash", "byType"],
+      "properties": {
+        "count": {"$ref": "#/$defs/count"},
+        "predictedTrash": {"$ref": "#/$defs/count"},
+        "byType": {
+          "type": "object",
+          "required": ["payloadBlankStatus", "payloadUnrecognizedStatus", "unknownType", "otherType"],
+          "additionalProperties": {
+            "type": "object", "required": ["rows", "predictedTrash"],
+            "properties": {"rows": {"$ref": "#/$defs/count"}, "predictedTrash": {"$ref": "#/$defs/count"}}
+          }
+        }
+      }
+    },
+    "rankedListsPopulation": {"type": "string"},
+    "mostConfidentTrash": {"type": "array", "items": {"$ref": "#/$defs/rankedObject"}},
+    "mostConfidentMistakes": {"type": "array", "items": {"$ref": "#/$defs/rankedObject"}},
+    "comparison": {
+      "type": "object",
+      "required": ["baseline", "random_forest"],
+      "additionalProperties": {"$ref": "#/$defs/modelResult"}
+    }
+  },
+  "$defs": {
+    "rate": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+    "count": {"type": "integer", "minimum": 0},
+    "support": {
+      "type": "object", "required": ["notTrash", "trash"],
+      "properties": {"notTrash": {"$ref": "#/$defs/count"}, "trash": {"$ref": "#/$defs/count"}}
+    },
+    "matrix": {
+      "description": "Rows actual (not trash, trash); columns predicted (not trash, trash).",
+      "type": "array", "minItems": 2, "maxItems": 2,
+      "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"$ref": "#/$defs/count"}}
+    },
+    "perFeatureNumber": {
+      "type": "object",
+      "required": ["PERIGEE", "APOGEE", "INCLINATION", "PERIOD"],
+      "additionalProperties": {"type": "number"}
+    },
+    "sliceSummary": {
+      "type": "object",
+      "required": ["balancedAccuracy", "trashRecall", "notTrashRecall", "trashPrecision", "support"],
+      "properties": {
+        "balancedAccuracy": {"$ref": "#/$defs/rate"},
+        "trashRecall": {"$ref": "#/$defs/rate"},
+        "notTrashRecall": {"$ref": "#/$defs/rate"},
+        "trashPrecision": {"$ref": "#/$defs/rate"},
+        "support": {"$ref": "#/$defs/support"}
+      }
+    },
+    "rankedObject": {
+      "type": "object",
+      "required": ["noradId", "name", "kind", "label", "predicted", "confidence", "trashProbability"],
+      "properties": {
+        "noradId": {"type": "integer", "minimum": 1},
+        "name": {"type": "string"},
+        "kind": {"enum": ["debris", "rocket body", "dead payload", "working payload"]},
+        "label": {"enum": ["trash", "not trash"]},
+        "predicted": {"enum": ["trash", "not trash"]},
+        "confidence": {"description": "Probability of the predicted class.", "type": "number", "minimum": 0.5, "maximum": 1},
+        "trashProbability": {"type": "number", "minimum": 0, "maximum": 1}
+      }
+    },
+    "scores": {
+      "type": "object",
+      "required": ["rows", "support", "balancedAccuracy", "trashRecall", "notTrashRecall", "trashPrecision",
+                   "rocAuc", "prAuc", "brierScore", "confusionMatrix"],
+      "properties": {
+        "rows": {"$ref": "#/$defs/count"},
+        "support": {"$ref": "#/$defs/support"},
+        "balancedAccuracy": {"$ref": "#/$defs/rate"},
+        "trashRecall": {"$ref": "#/$defs/rate"},
+        "notTrashRecall": {"$ref": "#/$defs/rate"},
+        "trashPrecision": {"$ref": "#/$defs/rate"},
+        "rocAuc": {"$ref": "#/$defs/rate"},
+        "prAuc": {"$ref": "#/$defs/rate"},
+        "brierScore": {"$ref": "#/$defs/rate"},
+        "confusionMatrix": {"$ref": "#/$defs/matrix"}
+      }
+    },
+    "modelResult": {
+      "type": "object",
+      "required": ["label", "groupedCv", "randomCv", "test", "testExcludingStarlink", "testExcludingFengyun1c"],
+      "properties": {
+        "label": {"type": "string"},
+        "test": {"$ref": "#/$defs/scores"},
+        "testExcludingStarlink": {"$ref": "#/$defs/scores"},
+        "testExcludingFengyun1c": {"$ref": "#/$defs/scores"}
+      }
+    }
+  }
+}
