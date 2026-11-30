@@ -21,6 +21,23 @@ export interface Verdict {
   modelVersion: string;
 }
 
+/** GET /categorizations: one run of the Categorize dialog, from anyone on the team. */
+export interface Categorization {
+  perigee: number;
+  apogee: number;
+  inclination: number;
+  period: number;
+  /** Set when the orbit came from a catalog object */
+  noradId: number | null;
+  name: string | null;
+  catalogLabel: 'trash' | 'not_trash' | null;
+  isTrash: boolean;
+  confidence: number;
+  modelVersion: string;
+  userEmail: string;
+  createdAt: string;
+}
+
 /** Scores for one slice of the test set (training/train.py `scores()`). A score is null when the slice can't support it. */
 export interface SliceScores {
   balancedAccuracy: number | null;

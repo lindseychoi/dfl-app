@@ -18,6 +18,7 @@ apiRouter.use('/auth', authRouter);
 apiRouter.use('/ml', authenticate, mlRouter);
 apiRouter.use('/objects', authenticate, objectRouter);
 apiRouter.get('/report', authenticate, mlController.report);
+apiRouter.get('/categorizations', authenticate, mlController.recentCategorizations);
 apiRouter.use('/summary', authenticate, summaryRouter);
 
 // Mount new resource routers here, e.g.:

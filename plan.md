@@ -627,7 +627,8 @@ Built lean: shared CSS classes instead of small components, one file per page, a
 **4. Overview page**
 - [x] Tiles from `/summary`: in orbit, trash share, unknown; each links to its Data filter. Balanced accuracy waits for the model.
 - [x] Trash share by orbit bars (Nov 29)
-- [ ] "N new since model v1" line, Recent categorizations (need the model)
+- [ ] "N new since model v1" line (needs the live pull)
+- [x] Recent categorizations (Nov 29)
 
 **5. Categorize page (the globe)**
 - [x] Cesium (lazy-loaded), stylized: dark globe, cyan coastline outlines, a very faint lat/long grid, edge glow, transparent background. Coastlines are Natural Earth 1:110m (public domain, 140 KB) in `frontend/public/data/coastlines.json`. No account, token or credits needed (the Cesium logo is hidden).
@@ -664,7 +665,7 @@ Built lean: shared CSS classes instead of small components, one file per page, a
 - [x] Verdicts in the Categorize dialog (Nov 29)
 - [x] Findings from `GET /report` (Nov 29): tiles (balanced accuracy vs. baseline, trash and not-trash recall, random split, without Starlink), confusion matrix, feature importance, recall by kind, most confidently trash, the unknowns, method, limitations. The headline sentence is written from the numbers.
 - [x] Overview: balanced-accuracy tile from `GET /report` (links to Findings); trash share by orbit bars from `/summary` (Nov 29)
-- [ ] `categorizations` collection (whole team, decided Nov 29) and Overview's "Recent categorizations"
+- [x] `categorizations` collection (whole team) and Overview's "Recent categorizations" (Nov 29): `/ml/predict` saves every run; `GET /categorizations` lists the newest
 - [ ] Prediction columns on Data and globe colors by prediction: already built, they appear after the scoring run (step 7)
 
 **9. Training from the Admin page** (design in §4, "Training design")

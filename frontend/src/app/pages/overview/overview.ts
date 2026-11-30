@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { CatalogSummary, Regime } from '../../models/catalog.model';
-import { ModelReport } from '../../models/ml.model';
+import { Categorization, ModelReport } from '../../models/ml.model';
 import { AuthService } from '../../services/auth.service';
 import { CatalogService } from '../../services/catalog.service';
 import { MlService } from '../../services/ml.service';
@@ -93,7 +93,60 @@ const REGIME_TIPS: Record<Regime, string> = {
       </section>
       <section class="panel wide">
         <h2>Recent categorizations</h2>
-        <div class="placeholder">No categorizations yet.</div>
+        @if (recent(); as runs) {
+          @if (runs.length) {
+            <table class="recent">
+              <thead>
+                <tr>
+                  <th scope="col">Object</th>
+                  <th scope="col">Model says</th>
+                  <th scope="col">Catalog says</th>
+                  <th scope="col">Who</th>
+                  <th scope="col" class="num">When</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (run of runs; track run.createdAt) {
+                  <tr>
+                    <td>
+                      @if (run.name) {
+                        {{ run.name }} <span class="dim">{{ run.noradId }}</span>
+                      } @else {
+                        Typed-in orbit
+                        <span class="dim">{{ run.perigee.toLocaleString() }}–{{ run.apogee.toLocaleString() }} km · {{ run.inclination }}°</span>
+                      }
+                    </td>
+                    <td [class.trash]="run.isTrash" [class.ok]="!run.isTrash">
+                      {{ run.isTrash ? 'Trash' : 'Not trash' }}
+                      <span class="dim">{{ (run.confidence * 100).toFixed(0) }}%</span>
+                    </td>
+                    <td>
+                      @if (run.catalogLabel; as label) {
+                        <span [class.disagrees]="(label === 'trash') !== run.isTrash">
+                          {{ label === 'trash' ? 'Trash' : 'Not trash' }}
+                          @if ((label === 'trash') !== run.isTrash) {
+                            · disagrees
+                          }
+                        </span>
+                      } @else {
+                        <span class="dim">{{ run.noradId ? 'Unknown' : '—' }}</span>
+                      }
+                    </td>
+                    <td class="dim">{{ run.userEmail.split('@')[0] }}</td>
+                    <td class="num dim">{{ ago(run.createdAt) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          } @else {
+            <div class="placeholder">
+              No categorizations yet. Open Categorize, pick an object or type in an orbit, and the result shows up here
+              for the whole team.
+            </div>
+          }
+        } @else {
+          <div class="placeholder">{{ recentError() ? "Couldn't load recent categorizations" : 'Loading…' }}</div>
+        }
       </section>
     </div>
   `,
@@ -168,6 +221,31 @@ const REGIME_TIPS: Record<Regime, string> = {
       margin: 4px 0 0;
       font-size: 12px;
     }
+    .recent {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    .recent th {
+      color: var(--text-dim);
+      font-weight: 500;
+      text-align: left;
+    }
+    .recent th,
+    .recent td {
+      padding: 7px 10px 7px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .recent .num {
+      text-align: right;
+    }
+    .recent .trash,
+    .recent .disagrees {
+      color: var(--trash-text);
+    }
+    .recent .ok {
+      color: var(--ok);
+    }
   `,
 })
 export class Overview {
@@ -184,6 +262,8 @@ export class Overview {
   protected readonly accuracyTip =
     'Balanced accuracy, cross-validated: the average of how much real trash the model catches and how many working objects it gets right, over 5 rounds of training on some launches and testing on others.';
   protected readonly reportError = signal(false);
+  protected readonly recent = signal<Categorization[] | null>(null);
+  protected readonly recentError = signal(false);
   protected readonly regimeRows = computed(() =>
     (this.summary()?.regimes ?? []).map((r) => ({
       ...r,
@@ -207,6 +287,25 @@ export class Overview {
       next: (report) => this.report.set(report),
       error: () => this.reportError.set(true),
     });
+    this.ml.recentCategorizations().subscribe({
+      next: (runs) => this.recent.set(runs),
+      error: () => this.recentError.set(true),
+    });
+  }
+
+  /** "just now", "5 min ago", "3 h ago", then the date. */
+  protected ago(iso: string) {
+    const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
+    if (minutes < 1) {
+      return 'just now';
+    }
+    if (minutes < 60) {
+      return `${minutes} min ago`;
+    }
+    if (minutes < 24 * 60) {
+      return `${Math.round(minutes / 60)} h ago`;
+    }
+    return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   }
 
   protected count(n: number | undefined) {

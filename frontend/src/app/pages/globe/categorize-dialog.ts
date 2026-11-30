@@ -379,7 +379,7 @@ export class CategorizeDialog {
     const { perigee, apogee, inclination, period } = this.form.getRawValue();
     this.loading.set(true);
     this.error.set(null);
-    this.ml.predict({ perigee, apogee, inclination, period }).subscribe({
+    this.ml.predict({ perigee, apogee, inclination, period }, this.picked()?.noradId).subscribe({
       next: (verdict) => {
         this.prediction.set(verdict);
         this.loading.set(false);
