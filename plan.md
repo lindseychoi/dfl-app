@@ -197,7 +197,7 @@ Training uses in-orbit objects only: not decayed, orbit center Earth, with all 4
 - Largest launch group: Fengyun-1C (`1999-025`) with **2,316** debris pieces; Cosmos 2251 (`1993-036`) has 611. The train/test split must be grouped by launch.
 - In-orbit rows are 3.3 MB as CSV, so loading the grid in the browser is fine.
 
-### Fixes to the training script (1–6 done; Nov 26, moved into `ml/app/training.py` Nov 29)
+### Fixes to the training script (1–6 done Nov 26; the pipeline is now `ml/training/`, merged from Forrest's branch Nov 29)
 1. **Labels:** it mapped rocket bodies (and dead payloads) to not trash. It now reads the rule from `shared/trash-definition.json`, the same rule as `labelFor` in the backend. Unknowns are left out of training and predicted afterwards.
 2. **Rows:** it trained on every catalog row, including ~34k decayed objects. It now uses only in-orbit objects (no decay date, orbit center `EA`) with all four orbital values, the same rows the app scores. The imputer is gone, since nothing is missing.
 3. **The train/test split leaked:** `GroupShuffleSplit` only ran when NORAD IDs repeat, which they never do, so it fell back to a random split. It now splits **by launch** (`OBJECT_ID` without the piece letter) and also reports the random split for comparison.
@@ -235,10 +235,10 @@ Training happens **from the Admin page**, with a committed **v1 model as the fal
 - **Training data is always the frozen Nov 3 snapshot** (`ml/data/satcat-2026-11-03.csv`). Runs differ only in their settings, so their scores can be compared directly. Live pulls refresh what the app *shows* and what gets *scored*, never what the model trains on.
 - **Flask trains and Express stores.** Flask still never gets database credentials. It hands the finished model file and its report to Express, and Express writes them to Mongo. The dataset never moves: the CSV ships with the ML service.
 - **Deployment is Heroku.** Its two limits shape everything below: requests die after **30 seconds**, and files written at runtime are **deleted** on every restart (at least daily).
-- **One training function.** The training code lives in the ML service (`ml/app/training.py`, moved from the old root script on Nov 29). The Admin page and a command-line script (`ml/scripts/train.py`) both call it, so a run from the UI and one from the terminal give identical results for the same settings. `shared/trash-definition.json` has to ship with the ML service too: it deploys with `ml/` as its root, so it doesn't have `shared/` yet. Serving predictions doesn't read the rule; only training does.
+- **One definition of the data.** Official training is `ml/training/train.py` (Forrest's, merged Nov 29): it compares models, tunes the forest with nested grouped cross-validation, and publishes a verified release. That's too slow for the Train button, so Admin-page runs will be a quick fit built on the same `ml/training/dataset.py` and the tuned settings, with no search (step 9). `shared/trash-definition.json` has to ship with the ML service too: it deploys with `ml/` as its root, so it doesn't have `shared/` yet. Serving predictions doesn't read the rule; only training does.
 
 **The v1 fallback**
-- `ml/models/model.joblib` + `report.json` are trained from the terminal with the default settings and **committed** (about 5.5 MB compressed).
+- `ml/models/` holds the v1 release from `make train`, **committed**: the tuned forest (`model.joblib`, about 4.5 MB), the comparison models, `report.json` and `manifest.json`.
 - Flask loads v1 at startup, every time. So right after a deploy or a restart, or when Mongo is unreachable, the app still has a working model.
 - v1 shows up in the Admin runs list as "v1 · committed fallback". Promoting it rolls back to it.
 
@@ -652,9 +652,9 @@ Built lean: shared CSS classes instead of small components, one file per page, a
 **7. Model v1 and Flask** (design in §4, "Training design")
 - [x] Apply the script fixes in §4; compare random vs. grouped split, baseline, per-kind recall (Nov 26)
 - [x] Write `report.json` (Nov 26)
-- [x] Move the training code into `ml/app/training.py` with the settings from §4 (Starlink, blank-status payloads, trees, test share) and the no-Starlink score; `ml/scripts/train.py` / `make train` as the command line (Nov 29)
+- [x] Training pipeline: Forrest's `ml/training/` merged Nov 29 (five models compared, tuned forest, nested grouped CV, release manifest, figures). It replaced our `ml/app/training.py` and `ml/scripts/train.py`. Decided Nov 29: v1 is his tuned forest, and the headline accuracy is the grouped-CV mean (96.0%), not the single test split (97.4%).
 - [ ] Confirm v1's defaults with the team (§4, "For the team training session")
-- [x] Train v1 from the terminal into `ml/models/model.joblib` (compressed, 5.4 MB) + `report.json`: the fallback (Nov 29, default settings; retrain if the team changes them)
+- [x] v1 release committed in `ml/models/` (Forrest's run, release `v1-00812e1532a4`): the fallback
 - [x] Flask: load v1 at startup; named-field `/predict`, `/predict/batch`, `/model/info`, `/model/report` (Nov 29)
 - [x] Express: named-field `/ml/predict`, `GET /report`, and the scoring job (`scoring.service.ts`, `make score`, the last step of the seed) (Nov 29)
 - [ ] Run the scoring on the shared database (fills the Data page's model columns and the globe colors for everyone)
@@ -669,6 +669,7 @@ Built lean: shared CSS classes instead of small components, one file per page, a
 
 **9. Training from the Admin page** (design in §4, "Training design")
 - [ ] Ship `shared/trash-definition.json` with the ML service (it deploys with `ml/` as its root)
+- [ ] Quick training run for the Train button: `ml/training/dataset.py` + the tuned settings, no search; report in the same schema so Findings reads it unchanged
 - [ ] Mongo: `trainingRuns` and `modelFiles` (§3); record v1 from `/model/report`
 - [ ] Flask: `POST /train` (background thread, stages), `GET /train/:runId`, `GET /train/:runId/result`, `PUT /model`; gunicorn `--workers 1`
 - [ ] Express: `/admin/models/*` routes, the 2-second poll, failing stale runs, finalize on read, one run at a time

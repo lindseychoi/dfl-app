@@ -7,7 +7,10 @@ from flask import Flask
 from app.errors import register_error_handlers
 from app.routers import model, predict
 from app.services import predict as predict_service
-from app.training import MODEL_FILE
+from app.config import MODELS_DIR
+
+# The committed v1 release (training/train.py publishes it; plan.md §4)
+MODEL_FILE = MODELS_DIR / "model.joblib"
 
 
 def create_app(model_file: Path | None = MODEL_FILE) -> Flask:
@@ -20,7 +23,7 @@ def create_app(model_file: Path | None = MODEL_FILE) -> Flask:
             predict_service.load(model_file)
             app.logger.info("Loaded model %s from %s", predict_service.version(), model_file)
         else:
-            app.logger.warning("No model at %s. Train one with: python scripts/train.py", model_file)
+            app.logger.warning("No model at %s. Train one with: make train", model_file)
 
     @app.get("/health")
     def health():

@@ -1,0 +1,81 @@
+{
+  "releaseId": "v1-00812e1532a4",
+  "modelVersion": "v1",
+  "trainedAt": "2026-11-29T23:50:41+00:00",
+  "inputs": {
+    "snapshot": {
+      "file": "satcat-2026-11-03.csv",
+      "sha256": "06b2458c5c141e4951d87eee18c6f68b6ab4f528ce7a1a35e2f4dbd1d659e525"
+    },
+    "definition": {
+      "file": "trash-definition.json",
+      "sha256": "e97a0cb45d61165cda5adef78e8c86f811d2acaf977d5640f434392ddd603e68"
+    },
+    "trainingData": {
+      "rows": 33345,
+      "sha256": "81dcca56794c2b5237c69abaf53a87316aabe6ff20aeb02ae13668d0cbc1ed78"
+    },
+    "split": {
+      "testRows": 6669,
+      "sha256": "2a52eec9441b61bcbe35928b8783e34199296538c4d59bb059547a4ca6776e01"
+    },
+    "code": {
+      "files": [
+        "__init__.py",
+        "dataset.py",
+        "figures.py",
+        "release.py",
+        "train.py"
+      ],
+      "sha256": "48303a6455182b7680203b761584bc741231f5023bad8c6736409a56fb9fc39c"
+    },
+    "settings": {
+      "seed": 42,
+      "folds": 5,
+      "threshold": 0.5,
+      "forestTrees": 300,
+      "forestGrid": {
+        "max_depth": [
+          null,
+          20,
+          12
+        ],
+        "min_samples_leaf": [
+          1,
+          5,
+          20
+        ]
+      },
+      "forestParams": {
+        "max_depth": 12,
+        "min_samples_leaf": 5
+      }
+    },
+    "environment": {
+      "python": "3.14.10",
+      "scikit-learn": "1.9.1",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "joblib": "1.6.0"
+    }
+  },
+  "artifacts": {
+    "model.joblib": {
+      "sha256": "190248147103b2f72bafbc558e06636b712116d8004e0763dccab96aa12a1a3f",
+      "bytes": 4547970
+    },
+    "logistic_regression.joblib": {
+      "sha256": "4f867c8a68a09cbefe17695ec4436ba3b29625c6810459e39215e28984baf0b9",
+      "bytes": 1771
+    },
+    "naive_bayes.joblib": {
+      "sha256": "d42fa2d56823514bd7f06608adc65211718ef907c240f04eaf4c784302467500",
+      "bytes": 1570
+    },
+    "report.json": {
+      "sha256": "f7291e429e1f4a1d57f0ac7273a9944491e864c2a124cbd94f4b989cf31f449f",
+      "bytes": 44339
+    }
+  }
+}

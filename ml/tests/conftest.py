@@ -1,16 +1,27 @@
-import pytest
+import json
 
-from app import config, training
+import joblib
+import pytest
+from sklearn.ensemble import RandomForestClassifier
+
+from app import config
 from app.services import predict as predict_service
+from training.dataset import FEATURES, load_training_set
 
 
 @pytest.fixture(scope="session")
 def trained(tmp_path_factory):
-    """One small model trained on the real snapshot, shared by every test: (model file, report)."""
-    artifact, report = training.train(training.Settings(trees=50), version="test")
-    model_file = tmp_path_factory.mktemp("models") / "model.joblib"
-    training.save(artifact, report, model_file)
-    return model_file, report
+    """A small forest on the real training rows, saved the way training/train.py saves the release, so the
+    route tests don't depend on the committed model: (model file, report)."""
+    data = load_training_set()
+    model = RandomForestClassifier(n_estimators=20, max_depth=12, min_samples_leaf=5, random_state=42)
+    model.fit(data[FEATURES], data["is_trash"])
+    folder = tmp_path_factory.mktemp("models")
+    joblib.dump({"model": model, "features": FEATURES, "modelVersion": "test", "threshold": 0.5},
+                folder / "model.joblib", compress=3)
+    report = {"modelVersion": "test", "metrics": {"balancedAccuracy": 0.9}}
+    (folder / "report.json").write_text(json.dumps(report))
+    return folder / "model.joblib", report
 
 
 @pytest.fixture

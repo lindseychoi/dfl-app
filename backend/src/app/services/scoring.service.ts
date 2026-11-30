@@ -22,10 +22,10 @@ export const disagrees = (label: Label | null, isTrash: boolean) => label !== nu
 export const predictionUpdate = (
   object: Pick<Scorable, 'noradId' | 'label'>,
   verdict: mlService.Verdict,
-  modelVersion: string,
+  release: { modelVersion: string; releaseId: string },
   scoredAt: Date
 ): AnyBulkWriteOperation => {
-  const prediction: Prediction = { isTrash: verdict.isTrash, confidence: verdict.confidence, modelVersion, scoredAt };
+  const prediction: Prediction = { isTrash: verdict.isTrash, confidence: verdict.confidence, ...release, scoredAt };
   return {
     updateOne: {
       filter: { noradId: object.noradId },
@@ -36,23 +36,25 @@ export const predictionUpdate = (
 
 export interface ScoreResult {
   modelVersion: string;
+  releaseId: string;
   scored: number;
   cleared: number;
 }
 
 /**
- * Scores every in-orbit object with all four orbital values that the loaded model hasn't scored yet:
- * new objects, and everything after a new model. Clears predictions from objects that can't be scored any more
- * (decayed, or lost their orbital values), and recomputes `disagrees` everywhere in case labels changed in a reload.
+ * Scores every in-orbit object with all four orbital values that the loaded release hasn't scored yet:
+ * new objects, and everything after a new release. It compares release IDs, since two releases can both be v1.
+ * Clears predictions from objects that can't be scored any more (decayed, or lost their orbital values), and
+ * recomputes `disagrees` everywhere in case labels changed in a reload.
  */
 export const scoreObjects = async (onProgress?: (done: number, total: number) => void): Promise<ScoreResult> => {
-  const { modelVersion } = await mlService.modelInfo();
-  if (!modelVersion) {
+  const { modelVersion, releaseId } = await mlService.modelInfo();
+  if (!modelVersion || !releaseId) {
     throw new Error('The ML service has no model loaded');
   }
 
   const todo = await SpaceObject.find(
-    { inOrbit: true, hasOrbitalValues: true, 'prediction.modelVersion': { $ne: modelVersion } },
+    { inOrbit: true, hasOrbitalValues: true, 'prediction.releaseId': { $ne: releaseId } },
     { _id: 0, noradId: 1, label: 1, perigee: 1, apogee: 1, inclination: 1, period: 1 }
   ).lean<Scorable[]>();
 
@@ -67,7 +69,12 @@ export const scoreObjects = async (onProgress?: (done: number, total: number) =>
     await SpaceObject.bulkWrite(
       result.predictions.map((verdict) =>
         // The response's version, not the one read at the start, in case a new model was promoted mid-run
-        predictionUpdate(byId.get(verdict.noradId)!, verdict, result.modelVersion, scoredAt)
+        predictionUpdate(
+          byId.get(verdict.noradId)!,
+          verdict,
+          { modelVersion: result.modelVersion, releaseId: result.releaseId },
+          scoredAt
+        )
       ),
       { ordered: false }
     );
@@ -90,5 +97,5 @@ export const scoreObjects = async (onProgress?: (done: number, total: number) =>
   ]);
 
   clearObjectCache();
-  return { modelVersion, scored, cleared };
+  return { modelVersion, releaseId, scored, cleared };
 };

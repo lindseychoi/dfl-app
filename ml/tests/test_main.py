@@ -37,6 +37,7 @@ def test_predict_batch(client):
     assert response.status_code == 200
     body = response.get_json()
     assert body["modelVersion"] == "test"
+    assert body["releaseId"] == "test"
     assert [p["noradId"] for p in body["predictions"]] == [1, 2]
     assert body["predictions"][0]["isTrash"] is False
     assert body["predictions"][1]["isTrash"] is True
@@ -48,13 +49,13 @@ def test_predict_batch_rejects_empty_and_bad_items(client):
 
 
 def test_model_info_and_report(client, trained):
-    assert client.get("/model/info").get_json() == {"modelVersion": "test"}
+    assert client.get("/model/info").get_json() == {"modelVersion": "test", "releaseId": "test"}
     assert client.get("/model/report").get_json() == trained[1]
 
 
 def test_no_model_is_a_503(make_client):
     client = make_client()
-    assert client.get("/model/info").get_json() == {"modelVersion": None}
+    assert client.get("/model/info").get_json() == {"modelVersion": None, "releaseId": None}
     response = client.post("/predict", json=STARLINK)
     assert response.status_code == 503
     assert response.get_json() == {"detail": "No model loaded"}

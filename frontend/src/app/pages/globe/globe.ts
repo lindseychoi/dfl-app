@@ -73,20 +73,13 @@ const isStarlink = (o: OrbitObject) => o.name.startsWith('STARLINK');
 @Component({
   selector: 'app-globe',
   template: `
-    <div class="viewport" #viewport [hidden]="view() !== 'globe'">
+    <div class="viewport" #viewport>
       @if (status() !== 'ready') {
         <p class="status" [class.error]="status() === 'error'">{{ statusText() }}</p>
       }
     </div>
-    @if (view() === 'chart') {
-      <div class="placeholder viewport">Altitude × inclination chart goes here</div>
-    }
 
     <section class="panel controls">
-      <div class="toggle" role="group" aria-label="View">
-        <button type="button" class="chip" [class.active]="view() === 'globe'" (click)="view.set('globe')">Globe</button>
-        <button type="button" class="chip" [class.active]="view() === 'chart'" (click)="view.set('chart')">Alt × inclination</button>
-      </div>
       <span class="dim">Layers</span>
       @for (layer of layers(); track layer.id) {
         <label class="layer">
@@ -101,7 +94,8 @@ const isStarlink = (o: OrbitObject) => o.name.startsWith('STARLINK');
       </label>
       <label class="layer">
         <input type="checkbox" [checked]="kessler()" (change)="kessler.set(!kessler())" />
-        Kessler mode <span class="dim">(fade all but trash)</span>
+        <span class="tip" tabindex="0" [attr.data-tip]="kesslerTip">Kessler mode</span>
+        <span class="dim">(fade all but trash)</span>
       </label>
       <p class="dim note">
         The red clusters are debris from China's 2007 Fengyun-1C anti-satellite test and the 2009 collision between
@@ -114,12 +108,12 @@ const isStarlink = (o: OrbitObject) => o.name.startsWith('STARLINK');
         <h2>{{ object.name }}</h2>
         <dl>
           <dt>NORAD ID</dt><dd>{{ object.noradId }}</dd>
-          <dt>Source</dt><dd>{{ source(object.group) }}</dd>
-          <dt>Catalog</dt><dd>{{ object.label === null ? 'Unknown' : object.label === 'trash' ? 'Trash' : 'Not trash' }}</dd>
-          <dt>Model</dt>
+          <dt>Position from</dt><dd>{{ source(object.group) }}</dd>
+          <dt>Catalog says</dt><dd>{{ object.label === null ? 'Unknown' : object.label === 'trash' ? 'Trash' : 'Not trash' }}</dd>
+          <dt>Model says</dt>
           <dd>{{ object.prediction ? (object.prediction.isTrash ? 'Trash' : 'Not trash') : 'No model yet' }}</dd>
           @if (object.group !== 'approximate') {
-            <dt>Elements as of</dt><dd>{{ object.elements.EPOCH }}</dd>
+            <dt>Orbit data as of</dt><dd>{{ object.elements.EPOCH.slice(0, 16).replace('T', ' ') }} UTC</dd>
           }
         </dl>
         <button type="button" class="btn ghost" (click)="categorize(object.noradId)">Categorize this object</button>
@@ -197,10 +191,6 @@ const isStarlink = (o: OrbitObject) => o.name.startsWith('STARLINK');
     .selected p {
       margin: 0;
     }
-    .toggle {
-      display: flex;
-      gap: 6px;
-    }
     .layer {
       display: flex;
       align-items: center;
@@ -273,7 +263,8 @@ export class Globe {
   private readonly dialog = inject(MatDialog);
   private readonly viewport = viewChild.required<ElementRef<HTMLElement>>('viewport');
 
-  protected readonly view = signal<'globe' | 'chart'>('globe');
+  protected readonly kesslerTip =
+    'Kessler syndrome: once enough debris is up there, collisions make more debris, which causes more collisions. This mode shows only the trash.';
   protected readonly kessler = signal(false);
   protected readonly shown = signal(new Set(LAYERS.map((l) => l.id)));
   protected readonly starlink = signal(true);

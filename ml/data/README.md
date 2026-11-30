@@ -26,7 +26,7 @@ gp-2026-11-15/*.json ───┘                     ├─ GET /objects       
                                                                           orbit.worker.ts runs SGP4
 coastlines.json ──────────────────────────────────────────────────────→  (satellite.js) every 5 s
 
-satcat-2026-11-03.csv ─→ ml/app/training.py ─→ ml/models/ (v1 model + report.json)
+satcat-2026-11-03.csv ─→ ml/training/train.py ─→ ml/models/ (v1 release: model, report.json, manifest)
                      └─→ ml/scripts/profile_catalog.py (prints counts)
 ```
 
@@ -111,7 +111,7 @@ From `ml/scripts/profile_catalog.py` (plan.md §4):
 | `backend/src/scripts/seed.ts` | `npm run seed`: loads it into `objects` and records a `seed` snapshot. The file name is hard-coded in `CATALOG_FILE`. Skipped if `objects` already has data, unless run with `--force`. |
 | `backend/src/app/services/catalog.service.spec.ts` | Checks that parsing this file reproduces the counts above |
 | `ml/scripts/profile_catalog.py` | Prints counts by orbit, type, status and label |
-| `ml/app/training.py` (run with `ml/scripts/train.py`) | Training data, always this file. Uses the same rows as the app (in Earth orbit, all four orbital values) and the same labels (`shared/trash-definition.json`); unknowns are predicted, not trained on. |
+| `ml/training/` (`dataset.py` picks the rows; run with `make train`) | Training data, always this file. Uses the same rows as the app (in Earth orbit, all four orbital values) and the same labels (`shared/trash-definition.json`); unknowns are predicted, not trained on. |
 
 ---
 
@@ -159,7 +159,7 @@ Limits to know:
 - **Why it's one file:** the backend and the training script should label the same way, so neither should hard-code the rule.
 - **Who reads it:**
   - `catalog.service.ts` loads it at startup and fails if a list is malformed.
-  - `ml/app/training.py` reads it for training labels. The ML service deploys with `ml/` as its root, so it needs a copy of `shared/` before Admin-page training runs on Heroku (plan.md §9, step 9).
+  - `ml/training/dataset.py` reads it for training labels. The ML service deploys with `ml/` as its root, so it needs a copy of `shared/` before Admin-page training runs on Heroku (plan.md §9, step 9).
   - `profile_catalog.py` still hard-codes its own version.
 - **Changing it:** edit the file, then run `npm run seed -- --force` to relabel every object.
 

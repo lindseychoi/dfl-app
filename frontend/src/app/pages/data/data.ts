@@ -24,9 +24,9 @@ ModuleRegistry.registerModules([AllCommunityModule]);
 type Filter = 'all' | 'trash' | 'not_trash' | 'disagrees' | 'unknown';
 const FILTERS: { id: Filter; name: string; matches: (row: CatalogRow) => boolean }[] = [
   { id: 'all', name: 'All', matches: () => true },
-  { id: 'trash', name: 'Trash', matches: (row) => row.label === 'trash' },
-  { id: 'not_trash', name: 'Not trash', matches: (row) => row.label === 'not_trash' },
-  { id: 'disagrees', name: 'Model disagrees', matches: (row) => row.disagrees },
+  { id: 'trash', name: 'Catalog: trash', matches: (row) => row.label === 'trash' },
+  { id: 'not_trash', name: 'Catalog: not trash', matches: (row) => row.label === 'not_trash' },
+  { id: 'disagrees', name: 'Model disagrees with catalog', matches: (row) => row.disagrees },
   { id: 'unknown', name: 'Unknown', matches: (row) => row.label === null },
 ];
 const isFilter = (value: string | null): value is Filter => FILTERS.some((f) => f.id === value);
@@ -73,7 +73,7 @@ const THEME = themeQuartz.withPart(colorSchemeDark).withParams({
     <header>
       <div>
         <span class="eyebrow">Satellite catalog</span>
-        <h1>Every object in orbit, with its verdict</h1>
+        <h1>Every object in orbit: what the catalog says, and what the model says</h1>
       </div>
       @if (auth.isAdmin()) {
         <button type="button" class="btn ghost" disabled>Pull latest catalog</button>
@@ -84,7 +84,7 @@ const THEME = themeQuartz.withPart(colorSchemeDark).withParams({
       <input
         class="input"
         type="search"
-        placeholder="Name, NORAD ID or launch"
+        placeholder="Name, catalog # or launch ID"
         aria-label="Search the catalog"
         (input)="search.set($any($event.target).value)"
       />
@@ -219,10 +219,19 @@ export class Data {
   protected readonly defaultColDef: ColDef<CatalogRow> = { sortable: true, resizable: true, getQuickFilterText: () => '' };
   /** Model columns appear once objects have predictions (plan.md §9 step 8). */
   protected readonly columns = computed((): ColDef<CatalogRow>[] => [
-    { field: 'noradId', headerName: 'NORAD', width: 100, sort: 'asc', cellClass: 'mono', getQuickFilterText: searched },
+    {
+      field: 'noradId',
+      headerName: 'Catalog #',
+      headerTooltip: 'NORAD catalog number: the ID every tracked object gets, in the order they were cataloged',
+      width: 110,
+      sort: 'asc',
+      cellClass: 'mono',
+      getQuickFilterText: searched,
+    },
     {
       field: 'label',
-      headerName: 'Conclusion',
+      headerName: 'Catalog says',
+      headerTooltip: 'Worked out from the catalog\'s type and status: debris, rocket bodies and dead satellites are trash',
       width: 130,
       valueFormatter: (p) => (p.value === null ? 'Unknown' : LABELS[p.value as keyof typeof LABELS]),
       cellClass: (p) => `verdict-${p.value ?? 'unknown'}`,
@@ -232,20 +241,30 @@ export class Data {
     {
       field: 'opsStatus',
       headerName: 'Status',
+      headerTooltip: 'Whether a satellite still works, as the catalog records it. Blank means never recorded.',
       width: 160,
       valueFormatter: (p) => (p.value === null ? '—' : (STATUSES[p.value] ?? p.value)),
     },
     // The model's four inputs (plan.md §4), next to the answer they predict
-    { field: 'perigee', headerName: 'Perigee km', width: 120, cellClass: 'mono', valueFormatter: number(0) },
-    { field: 'apogee', headerName: 'Apogee km', width: 120, cellClass: 'mono', valueFormatter: number(0) },
-    { field: 'inclination', headerName: 'Incl. °', width: 100, cellClass: 'mono', valueFormatter: number(1) },
-    { field: 'period', headerName: 'Period min', width: 120, cellClass: 'mono', valueFormatter: number(1) },
+    { field: 'perigee', headerName: 'Perigee km', headerTooltip: 'Lowest point of the orbit, above the surface', width: 120, cellClass: 'mono', valueFormatter: number(0) },
+    { field: 'apogee', headerName: 'Apogee km', headerTooltip: 'Highest point of the orbit, above the surface', width: 120, cellClass: 'mono', valueFormatter: number(0) },
+    { field: 'inclination', headerName: 'Inclination °', headerTooltip: 'Tilt of the orbit against the equator. Around 98° is sun-synchronous.', width: 130, cellClass: 'mono', valueFormatter: number(1) },
+    { field: 'period', headerName: 'Period min', headerTooltip: 'Minutes to go around once', width: 120, cellClass: 'mono', valueFormatter: number(1) },
     { field: 'name', headerName: 'Name', flex: 2, minWidth: 200, getQuickFilterText: searched },
-    { field: 'objectId', headerName: 'Launch', width: 120, cellClass: 'mono', getQuickFilterText: searched },
-    { field: 'regime', headerName: 'Orbit', width: 90, valueFormatter: (p) => p.value ?? '—' },
+    { field: 'launchDate', headerName: 'Launched', width: 120, cellClass: 'mono', valueFormatter: (p) => p.value?.slice(0, 10) ?? '—' },
+    {
+      field: 'objectId',
+      headerName: 'Launch ID',
+      headerTooltip: 'International designator: launch year, launch number, piece letter. Every piece of one launch or breakup shares the first part.',
+      width: 120,
+      cellClass: 'mono',
+      getQuickFilterText: searched,
+    },
+    { field: 'regime', headerName: 'Orbit', headerTooltip: 'LEO low, MEO medium, GEO geostationary, HEO elliptical', width: 90, valueFormatter: (p) => p.value ?? '—' },
     {
       colId: 'model',
-      headerName: 'Model',
+      headerName: 'Model says',
+      headerTooltip: 'The model\'s answer from the four orbit values alone',
       width: 120,
       hide: !this.hasModel(),
       valueGetter: (p) => (p.data?.prediction ? (p.data.prediction.isTrash ? 'trash' : 'not_trash') : null),
@@ -254,7 +273,8 @@ export class Data {
     },
     {
       colId: 'confidence',
-      headerName: 'Conf.',
+      headerName: 'Confidence',
+      headerTooltip: 'How many of the model\'s decision trees voted for its answer. A vote share, not a guarantee.',
       width: 100,
       hide: !this.hasModel(),
       cellClass: 'mono',

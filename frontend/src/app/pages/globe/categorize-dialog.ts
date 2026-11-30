@@ -96,7 +96,7 @@ const labelText = (label: Label) => (label === null ? 'Unknown' : label === 'tra
         @if (picked(); as row) {
           <dl>
             <dt>Object</dt><dd>{{ row.name }} ({{ row.noradId }})</dd>
-            <dt>Catalog</dt><dd>{{ labelText(row.label) }}</dd>
+            <dt>Catalog says</dt><dd>{{ labelText(row.label) }}</dd>
           </dl>
           @if (!row.hasOrbitalValues) {
             <p class="dim">The catalog has no orbital values for this object, so it can't be categorized.</p>
@@ -111,13 +111,15 @@ const labelText = (label: Label) => (label === null ? 'Unknown' : label === 'tra
         } @else if (prediction(); as verdict) {
           <div class="result" [class.trash]="verdict.isTrash">
             <span class="output">{{ verdict.isTrash ? 'TRASH' : 'NOT TRASH' }}</span>
-            <span class="confidence">{{ (verdict.confidence * 100).toFixed(0) }}% of the model's trees agree</span>
+            <span class="confidence">
+              <span class="tip" tabindex="0" [attr.data-tip]="confidenceTip">Confidence {{ (verdict.confidence * 100).toFixed(0) }}%</span>
+            </span>
             @if (picked()?.label; as label) {
               <span class="agreement" [class.disagrees]="(label === 'trash') !== verdict.isTrash">
                 {{ (label === 'trash') === verdict.isTrash ? 'Matches the catalog' : 'The catalog says ' + labelText(label).toLowerCase() }}
               </span>
             }
-            <span class="dim">Model {{ verdict.modelVersion }} · from the orbit alone · confidence isn't calibrated</span>
+            <span class="dim">Model {{ verdict.modelVersion }} · from the four orbit values alone</span>
           </div>
         }
       </section>
@@ -275,6 +277,8 @@ export class CategorizeDialog {
   private readonly data = inject<CategorizeData>(MAT_DIALOG_DATA);
 
   protected readonly labelText = labelText;
+  protected readonly confidenceTip =
+    'The model is a forest of decision trees that each vote trash or not trash. This is their average vote for the answer shown. It is a vote share, not a guarantee.';
   protected readonly fields = [
     { name: 'perigee', label: 'Perigee (km)', tip: 'Lowest point of the orbit, above Earth’s surface.' },
     { name: 'apogee', label: 'Apogee (km)', tip: 'Highest point of the orbit, above Earth’s surface.' },

@@ -21,44 +21,79 @@ export interface Verdict {
   modelVersion: string;
 }
 
-/** GET /report: the loaded model's report.json, written by ml/app/training.py (plan.md §4). */
+/** Scores for one slice of the test set (training/train.py `scores()`). A score is null when the slice can't support it. */
+export interface SliceScores {
+  balancedAccuracy: number | null;
+  trashRecall: number | null;
+  notTrashRecall: number | null;
+  trashPrecision: number | null;
+  support: { notTrash: number; trash: number };
+}
+
+/** An object in the report's ranked lists (held-out test objects). */
+export interface RankedObject {
+  noradId: number;
+  name: string;
+  kind: string;
+  label: 'trash' | 'not trash';
+  predicted: 'trash' | 'not trash';
+  confidence: number;
+  perigee: number;
+  apogee: number;
+  inclination: number;
+  period: number;
+}
+
+/**
+ * GET /report: the live model's report.json, written by ml/training/train.py and checked against
+ * ml/training/report_schema.json. Only the fields the pages read are listed.
+ */
 export interface ModelReport {
   modelVersion: string;
+  releaseId: string;
   trainedAt: string;
   snapshot: { source: string; file: string; rows: number };
+  population: {
+    snapshotRows: number;
+    inEarthOrbit: number;
+    labeled: { total: number; training: number; missingOrbitValues: number };
+    unknown: { total: number; scoreable: number; missingOrbitValues: number };
+  };
   definition: string;
   features: string[];
-  settings: { starlink: 'include' | 'exclude'; blank_status: 'unknown' | 'trash'; trees: number; test_share: number };
+  model: { label: string; trees: number; params: { max_depth: number | null; min_samples_leaf: number } };
   split: string;
-  counts: {
-    rows: number;
-    inOrbit: number;
-    withOrbitalValues: number;
-    labeled: number;
-    trash: number;
-    notTrash: number;
-    unknown: number;
-    train: number;
-    test: number;
-    testLaunches: number;
-    /** Starlink objects among the not-trash ones, counted before any are left out */
-    starlinkNotTrash: number;
-    starlinkLeftOut?: number;
-  };
+  splitDetails: { trainRows: number; testRows: number; trainLaunches: number; testLaunches: number };
   metrics: {
+    /** On the held-out test set */
     balancedAccuracy: number;
     baselineBalancedAccuracy: number;
+    /** Mean over 5-fold cross-validation grouped by launch: the headline number (decided Nov 29) */
+    groupedCvBalancedAccuracy: number;
+    groupedCvBalancedAccuracyStd: number;
+    /** Mean over 5-fold cross-validation on a random split: leaky, for comparison */
     randomSplitBalancedAccuracy: number;
-    noStarlinkBalancedAccuracy: number;
+    launchWeightedBalancedAccuracy: number;
+    launchYearBalancedAccuracy: number | null;
     trashRecall: number;
     notTrashRecall: number;
     trashPrecision: number;
+    support: { notTrash: number; trash: number };
     /** Rows are the catalog label, columns the prediction; not trash first, then trash */
     confusionMatrix: [[number, number], [number, number]];
-    /** debris, rocketBody, deadPayload, and blankStatusPayload when those are trained as trash */
+    /** Share right per kind: debris, rocketBody, deadPayload, workingPayload */
     recallByKind: Record<string, number>;
+    excludingStarlink: SliceScores;
+    excludingFengyun1c: SliceScores;
   };
-  featureImportances: Record<string, number>;
-  unknowns: { count: number; predictedTrash: number };
-  mostConfidentTrash: { noradId: number; name: string; confidence: number }[];
+  sensitivity: { launchYear: { trainedOn?: string; scoredOn?: string; skipped?: string } };
+  /** Drop in balanced accuracy when each input is shuffled on the test set */
+  permutationImportances: Record<string, { mean: number; std: number }>;
+  unknowns: {
+    count: number;
+    predictedTrash: number;
+    byType: Record<string, { rows: number; predictedTrash: number }>;
+  };
+  mostConfidentMistakes: RankedObject[];
+  comparison: Record<string, { label: string; groupedCv: { balancedAccuracy: { mean: number; std: number } | null } }>;
 }

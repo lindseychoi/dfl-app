@@ -10,7 +10,7 @@ bp.before_request(require_api_key)
 
 @bp.get("/model/info")
 def info():
-    """{ modelVersion }, null when no model is loaded. Express compares it with the live version."""
+    """{ modelVersion, releaseId }, null when no model is loaded. Scoring compares releaseId: two releases can both be v1."""
     return predict_service.info()
 
 

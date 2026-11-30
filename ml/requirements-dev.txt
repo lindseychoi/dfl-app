@@ -1,2 +1,6 @@
 -r requirements.txt
 pytest>=8.3
+# Figures for the EDA and training scripts
+matplotlib>=3.10
+# Validates ml/models/report.json against ml/training/report_schema.json (training and tests)
+jsonschema>=4.23

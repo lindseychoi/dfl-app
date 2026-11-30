@@ -44,4 +44,5 @@ class BatchResult(BaseModel):
 
 class BatchResponse(BaseModel):
     modelVersion: str
+    releaseId: str
     predictions: list[BatchResult]

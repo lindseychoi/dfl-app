@@ -22,6 +22,7 @@ export class App {
     { path: '/findings', label: 'Findings', icon: 'insights' },
   ];
   protected readonly mlStatus = signal<'checking' | 'online' | 'offline'>('checking');
+  protected readonly mlVersion = signal<string | null>(null);
 
   constructor() {
     // Checking right after login also wakes a sleeping ML host before the first prediction.
@@ -29,7 +30,10 @@ export class App {
       if (this.auth.isLoggedIn()) {
         this.mlStatus.set('checking');
         this.ml.health().subscribe({
-          next: () => this.mlStatus.set('online'),
+          next: (health) => {
+            this.mlStatus.set('online');
+            this.mlVersion.set(health.modelVersion);
+          },
           error: () => this.mlStatus.set('offline'),
         });
       }

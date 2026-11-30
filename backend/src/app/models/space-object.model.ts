@@ -52,6 +52,8 @@ export interface Prediction {
   isTrash: boolean;
   confidence: number;
   modelVersion: string;
+  /** The exact release that scored it (ml/training/train.py); scoring re-scores when it changes */
+  releaseId: string;
   scoredAt: Date;
 }
 
@@ -77,6 +79,7 @@ const predictionSchema = new Schema<Prediction>(
     isTrash: { type: Boolean, required: true },
     confidence: { type: Number, required: true },
     modelVersion: { type: String, required: true },
+    releaseId: { type: String, required: true },
     scoredAt: { type: Date, required: true },
   },
   { _id: false }

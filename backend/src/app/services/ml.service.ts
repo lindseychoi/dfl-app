@@ -77,9 +77,10 @@ export const predict = (orbit: OrbitValues) => callMl<Verdict & { modelVersion: 
 
 /** Up to 2,000 objects per call (ml/app/schemas.py). The version comes back so the caller stores the one that scored. */
 export const predictBatch = (items: (OrbitValues & { noradId: number })[]) =>
-  callMl<{ modelVersion: string; predictions: (Verdict & { noradId: number })[] }>('/predict/batch', items);
+  callMl<{ modelVersion: string; releaseId: string; predictions: (Verdict & { noradId: number })[] }>('/predict/batch', items);
 
-export const modelInfo = () => callMl<{ modelVersion: string | null }>('/model/info');
+/** releaseId identifies the exact trained release; two releases can share a display version like v1. */
+export const modelInfo = () => callMl<{ modelVersion: string | null; releaseId: string | null }>('/model/info');
 
-/** The loaded model's report.json (plan.md §4). Its shape is owned by ml/app/training.py. */
+/** The loaded model's report.json (plan.md §4). Its shape is owned by ml/training/train.py (schema: ml/training/report_schema.json). */
 export const modelReport = () => callMl<Record<string, unknown>>('/model/report');

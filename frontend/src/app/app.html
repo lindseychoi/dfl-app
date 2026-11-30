@@ -15,8 +15,11 @@
         }
       </div>
       <div class="panel model">
-        <strong>Model</strong>
-        <span class="dim"><span class="dot" [class]="mlStatus()"></span> {{ mlStatus() }}</span>
+        <strong>Model{{ mlVersion() ? ' ' + mlVersion() : '' }}</strong>
+        <span class="dim">
+          <span class="dot" [class]="mlStatus()"></span>
+          {{ mlStatus() === 'online' ? 'Ready to categorize' : mlStatus() === 'offline' ? 'Service offline' : 'Checking…' }}
+        </span>
       </div>
       <div class="user">
         <span>

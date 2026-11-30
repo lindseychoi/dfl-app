@@ -147,7 +147,16 @@
   }
 }
 
-/* <span class="tip" tabindex="0" data-tip="Explanation">Term</span> */
+/*
+ * <span class="tip" tabindex="0" data-tip="Explanation">Term</span>
+ * Every .panel is its own layer (backdrop-filter), so a tooltip's z-index only counts inside its panel and the
+ * next panel paints over it. Lifting the panel with the open tooltip fixes that. z-index works without changing
+ * position because panels are grid or flex items, or already absolutely positioned.
+ */
+.panel:has(.tip:hover, .tip:focus) {
+  z-index: 30;
+}
+
 .tip {
   position: relative;
   border-bottom: 1px dotted var(--text-dim);
@@ -161,6 +170,7 @@
     top: 130%;
     z-index: 10;
     width: 240px;
+    max-width: 70vw;
     padding: 8px 10px;
     border-radius: 8px;
     background: var(--tooltip);

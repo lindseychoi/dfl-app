@@ -4,5 +4,10 @@ python-dotenv>=1.0
 # Production server. It doesn't run on Windows, so it's skipped there and dev uses `flask run` instead.
 gunicorn>=23.0; sys_platform != "win32"
 pandas>=2.2
-scikit-learn>=1.6
-joblib>=1.4
+# Pinned exactly: the Flask service loads models/*.joblib, and a pickled model is only trusted with the
+# packages that wrote it (ml/models/manifest.json records them; ml/tests/test_model_artifact.py checks).
+# Retrain (make train) after changing any of these four.
+scikit-learn==1.9.1
+numpy==2.5.5
+scipy==1.18.1
+joblib==1.6.0

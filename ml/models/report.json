@@ -1,10 +1,37 @@
 {
+  "schemaVersion": 1,
   "modelVersion": "v1",
-  "trainedAt": "2026-11-30T00:09:04+00:00",
+  "releaseId": "v1-00812e1532a4",
+  "trainedAt": "2026-11-29T23:50:41+00:00",
+  "environment": {
+    "python": "3.14.10",
+    "scikit-learn": "1.9.1",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "pandas": "3.1.1",
+    "joblib": "1.6.0"
+  },
   "snapshot": {
     "source": "CelesTrak SATCAT",
     "file": "satcat-2026-11-03.csv",
-    "rows": 71231
+    "rows": 33345
+  },
+  "population": {
+    "snapshotRows": 71231,
+    "inEarthOrbit": 35141,
+    "labeled": {
+      "total": 33649,
+      "training": 33345,
+      "missingOrbitValues": 304,
+      "invalidOrbitValues": 0,
+      "invalidLaunchGroup": 0
+    },
+    "unknown": {
+      "total": 1492,
+      "scoreable": 1452,
+      "missingOrbitValues": 40,
+      "invalidOrbitValues": 0
+    }
   },
   "definition": "Debris, rocket bodies and nonoperational payloads",
   "features": [
@@ -13,110 +40,1744 @@
     "INCLINATION",
     "PERIOD"
   ],
-  "settings": {
-    "starlink": "include",
-    "blank_status": "unknown",
-    "trees": 200,
-    "test_share": 0.2
+  "model": {
+    "key": "random_forest",
+    "label": "Random forest",
+    "trees": 300,
+    "params": {
+      "max_depth": 12,
+      "min_samples_leaf": 5
+    },
+    "classWeight": "balanced",
+    "threshold": 0.5,
+    "status": "deployment candidate",
+    "trainedOn": "the training split (80% of launch groups); not refit on all rows",
+    "fileBytes": 4547970
   },
-  "split": "80%/20% grouped by launch",
-  "counts": {
-    "rows": 71231,
-    "inOrbit": 35141,
-    "withOrbitalValues": 34797,
-    "starlinkNotTrash": 11182,
-    "labeled": 33345,
-    "trash": 16051,
-    "notTrash": 17294,
-    "unknown": 1452,
-    "train": 26975,
-    "test": 6370,
-    "testLaunches": 752
+  "split": "80/20 grouped by launch",
+  "scoringUnit": "object, unless a block says launchWeighted",
+  "splitDetails": {
+    "trainRows": 26676,
+    "testRows": 6669,
+    "testRowShare": 0.2,
+    "trainLaunches": 3050,
+    "testLaunches": 706,
+    "totalLaunches": 3756,
+    "testLaunchShare": 0.18796592119275826,
+    "trainTrashShare": 0.4813315339631129,
+    "testTrashShare": 0.48148148148148145,
+    "testStarlinkRows": 2198,
+    "fengyun1cTestRows": 2315,
+    "fengyun1cTestKinds": {
+      "debris": 2313,
+      "deadPayload": 1,
+      "rocketBody": 1
+    },
+    "largestTestLaunches": {
+      "1999-025": 2315,
+      "2026-227": 96,
+      "2025-135": 67,
+      "2023-090": 52,
+      "2022-052": 49
+    },
+    "sharedLaunches": 0
   },
   "metrics": {
-    "balancedAccuracy": 0.9586,
+    "balancedAccuracy": 0.9741291097566401,
     "baselineBalancedAccuracy": 0.5,
-    "randomSplitBalancedAccuracy": 0.9669,
-    "noStarlinkBalancedAccuracy": 0.9153,
-    "trashRecall": 0.9663,
-    "notTrashRecall": 0.951,
-    "trashPrecision": 0.9579,
+    "groupedCvBalancedAccuracy": 0.9595581150084775,
+    "groupedCvBalancedAccuracyStd": 0.0045038205304972,
+    "randomSplitBalancedAccuracy": 0.9668625415659271,
+    "launchWeightedBalancedAccuracy": 0.8906547604164505,
+    "launchYearBalancedAccuracy": 0.8998372904579417,
+    "trashRecall": 0.9800685144814699,
+    "notTrashRecall": 0.9681897050318103,
+    "trashPrecision": 0.9662265888854774,
+    "rocAuc": 0.9949620565800146,
+    "prAuc": 0.9931644907846462,
+    "support": {
+      "notTrash": 3458,
+      "trash": 3211
+    },
     "confusionMatrix": [
       [
-        2814,
-        145
+        3348,
+        110
       ],
       [
-        115,
-        3296
+        64,
+        3147
       ]
     ],
     "recallByKind": {
-      "deadPayload": 0.8617,
-      "debris": 0.9791,
-      "rocketBody": 0.964
+      "debris": 0.9940499801666005,
+      "rocketBody": 0.9408983451536643,
+      "deadPayload": 0.9101123595505618,
+      "workingPayload": 0.9681897050318103
+    },
+    "excludingStarlink": {
+      "balancedAccuracy": 0.9463834635899413,
+      "trashRecall": 0.9800685144814699,
+      "notTrashRecall": 0.9126984126984127,
+      "trashPrecision": 0.9662265888854774,
+      "support": {
+        "notTrash": 1260,
+        "trash": 3211
+      }
+    },
+    "excludingFengyun1c": {
+      "balancedAccuracy": 0.9500546739444766,
+      "trashRecall": 0.9319196428571429,
+      "notTrashRecall": 0.9681897050318103,
+      "trashPrecision": 0.8835978835978836,
+      "support": {
+        "notTrash": 3458,
+        "trash": 896
+      }
+    }
+  },
+  "sensitivity": {
+    "launchYear": {
+      "trainedOn": "launches before 2026",
+      "scoredOn": "launches in 2026",
+      "trainRows": 29596,
+      "trainLaunches": 3528,
+      "testLaunches": 228,
+      "rows": 3749,
+      "support": {
+        "notTrash": 3593,
+        "trash": 156
+      },
+      "balancedAccuracy": 0.8998372904579417,
+      "trashRecall": 0.8461538461538461,
+      "notTrashRecall": 0.9535207347620372,
+      "trashPrecision": 0.4414715719063545,
+      "rocAuc": 0.9752697552934124,
+      "prAuc": 0.6780768064909939,
+      "brierScore": 0.0388059834099989,
+      "confusionMatrix": [
+        [
+          3426,
+          167
+        ],
+        [
+          24,
+          132
+        ]
+      ],
+      "launchWeighted": {
+        "balancedAccuracy": 0.8050965099715099,
+        "trashRecall": 0.7261904761904762,
+        "notTrashRecall": 0.8840025437525437,
+        "launches": {
+          "notTrash": 225,
+          "trash": 70
+        }
+      }
     }
   },
   "featureImportances": {
-    "APOGEE": 0.4308,
-    "PERIOD": 0.264,
-    "PERIGEE": 0.1735,
-    "INCLINATION": 0.1316
+    "PERIGEE": 0.16845026964636223,
+    "APOGEE": 0.4491823039170599,
+    "INCLINATION": 0.11530879985278107,
+    "PERIOD": 0.2670586265837969
+  },
+  "permutationImportances": {
+    "PERIGEE": {
+      "mean": 0.12494216310005786,
+      "std": 0.0034113177950259553
+    },
+    "APOGEE": {
+      "mean": 0.34860412866485746,
+      "std": 0.004681956850379139
+    },
+    "INCLINATION": {
+      "mean": 0.19466454598033547,
+      "std": 0.003836764022942818
+    },
+    "PERIOD": {
+      "mean": 0.013936468389909706,
+      "std": 0.0005106418010313013
+    }
   },
   "unknowns": {
     "count": 1452,
-    "predictedTrash": 1373
+    "predictedTrash": 1383,
+    "byType": {
+      "payloadBlankStatus": {
+        "rows": 1401,
+        "predictedTrash": 1364
+      },
+      "payloadUnrecognizedStatus": {
+        "rows": 0,
+        "predictedTrash": 0
+      },
+      "unknownType": {
+        "rows": 51,
+        "predictedTrash": 19
+      },
+      "otherType": {
+        "rows": 0,
+        "predictedTrash": 0
+      }
+    }
   },
+  "rankedListsPopulation": "test set (held-out launches)",
   "mostConfidentTrash": [
     {
-      "noradId": 5,
-      "name": "VANGUARD 1",
-      "confidence": 1.0
+      "noradId": 14700,
+      "name": "SL-14 R/B",
+      "kind": "rocket body",
+      "label": "trash",
+      "predicted": "trash",
+      "confidence": 0.999948717948718,
+      "trashProbability": 0.999948717948718,
+      "perigee": 598.0,
+      "apogee": 624.0,
+      "inclination": 82.54,
+      "period": 96.92
     },
     {
-      "noradId": 11,
-      "name": "VANGUARD 2",
-      "confidence": 1.0
+      "noradId": 17296,
+      "name": "SL-14 R/B",
+      "kind": "rocket body",
+      "label": "trash",
+      "predicted": "trash",
+      "confidence": 0.999948717948718,
+      "trashProbability": 0.999948717948718,
+      "perigee": 597.0,
+      "apogee": 625.0,
+      "inclination": 82.53,
+      "period": 96.92
     },
     {
-      "noradId": 20,
-      "name": "VANGUARD 3",
-      "confidence": 1.0
+      "noradId": 37811,
+      "name": "ARIANE 5 R/B",
+      "kind": "rocket body",
+      "label": "trash",
+      "predicted": "trash",
+      "confidence": 0.9998358733232027,
+      "trashProbability": 0.9998358733232027,
+      "perigee": 233.0,
+      "apogee": 29294.0,
+      "inclination": 2.68,
+      "period": 509.88
     },
     {
-      "noradId": 45,
-      "name": "TRANSIT 2A",
-      "confidence": 1.0
+      "noradId": 43825,
+      "name": "ARIANE 5 R/B",
+      "kind": "rocket body",
+      "label": "trash",
+      "predicted": "trash",
+      "confidence": 0.9998358733232027,
+      "trashProbability": 0.9998358733232027,
+      "perigee": 237.0,
+      "apogee": 30051.0,
+      "inclination": 3.94,
+      "period": 523.7
     },
     {
-      "noradId": 116,
-      "name": "TRANSIT 4A",
-      "confidence": 1.0
+      "noradId": 44335,
+      "name": "ARIANE 5 R/B",
+      "kind": "rocket body",
+      "label": "trash",
+      "predicted": "trash",
+      "confidence": 0.9998358733232027,
+      "trashProbability": 0.9998358733232027,
+      "perigee": 248.0,
+      "apogee": 31277.0,
+      "inclination": 5.5,
+      "period": 546.44
     },
     {
-      "noradId": 117,
-      "name": "SOLRAD 3 & INJUN 1",
-      "confidence": 1.0
+      "noradId": 41905,
+      "name": "ARIANE 5 R/B",
+      "kind": "rocket body",
+      "label": "trash",
+      "predicted": "trash",
+      "confidence": 0.9998289288787583,
+      "trashProbability": 0.9998289288787583,
+      "perigee": 227.0,
+      "apogee": 30662.0,
+      "inclination": 6.85,
+      "period": 534.72
     },
     {
-      "noradId": 163,
-      "name": "MIDAS 3",
-      "confidence": 1.0
+      "noradId": 42433,
+      "name": "FALCON 9 R/B",
+      "kind": "rocket body",
+      "label": "trash",
+      "predicted": "trash",
+      "confidence": 0.9998080591342862,
+      "trashProbability": 0.9998080591342862,
+      "perigee": 244.0,
+      "apogee": 26779.0,
+      "inclination": 25.77,
+      "period": 465.27
     },
     {
-      "noradId": 192,
-      "name": "MIDAS 4",
-      "confidence": 1.0
+      "noradId": 33751,
+      "name": "SPIRALE A",
+      "kind": "dead payload",
+      "label": "trash",
+      "predicted": "trash",
+      "confidence": 0.9998004437395004,
+      "trashProbability": 0.9998004437395004,
+      "perigee": 212.0,
+      "apogee": 16899.0,
+      "inclination": 2.06,
+      "period": 302.69
     },
     {
-      "noradId": 271,
-      "name": "MIDAS 5 (STRONGBACK)",
-      "confidence": 1.0
+      "noradId": 49057,
+      "name": "ARIANE 5 DEB [SYLDA]",
+      "kind": "debris",
+      "label": "trash",
+      "predicted": "trash",
+      "confidence": 0.9998004437395004,
+      "trashProbability": 0.9998004437395004,
+      "perigee": 235.0,
+      "apogee": 23131.0,
+      "inclination": 3.14,
+      "period": 402.6
     },
     {
-      "noradId": 574,
-      "name": "MIDAS 6 (FTV 1169)",
-      "confidence": 1.0
+      "noradId": 12546,
+      "name": "CAT 3",
+      "kind": "dead payload",
+      "label": "trash",
+      "predicted": "trash",
+      "confidence": 0.9997934992950561,
+      "trashProbability": 0.9997934992950561,
+      "perigee": 216.0,
+      "apogee": 17838.0,
+      "inclination": 10.23,
+      "period": 317.15
     }
-  ]
+  ],
+  "mostConfidentMistakes": [
+    {
+      "noradId": 26694,
+      "name": "SICRAL 1",
+      "kind": "dead payload",
+      "label": "trash",
+      "predicted": "not trash",
+      "confidence": 0.9961634286632893,
+      "trashProbability": 0.0038365713367106784,
+      "perigee": 35771.0,
+      "apogee": 35803.0,
+      "inclination": 4.7,
+      "period": 1436.1
+    },
+    {
+      "noradId": 40555,
+      "name": "COSMOS 2504",
+      "kind": "working payload",
+      "label": "not trash",
+      "predicted": "trash",
+      "confidence": 0.9952636988055116,
+      "trashProbability": 0.9952636988055116,
+      "perigee": 581.0,
+      "apogee": 1480.0,
+      "inclination": 82.52,
+      "period": 105.77
+    },
+    {
+      "noradId": 34903,
+      "name": "STSS ATRR (USA 205)",
+      "kind": "working payload",
+      "label": "not trash",
+      "predicted": "trash",
+      "confidence": 0.9923286751344466,
+      "trashProbability": 0.9923286751344466,
+      "perigee": 636.0,
+      "apogee": 872.0,
+      "inclination": 98.93,
+      "period": 99.9
+    },
+    {
+      "noradId": 28380,
+      "name": "COSMOS 2407",
+      "kind": "working payload",
+      "label": "not trash",
+      "predicted": "trash",
+      "confidence": 0.9891047413669148,
+      "trashProbability": 0.9891047413669148,
+      "perigee": 949.0,
+      "apogee": 1005.0,
+      "inclination": 82.96,
+      "period": 104.62
+    },
+    {
+      "noradId": 56171,
+      "name": "BB 1",
+      "kind": "working payload",
+      "label": "not trash",
+      "predicted": "trash",
+      "confidence": 0.9845975185584636,
+      "trashProbability": 0.9845975185584636,
+      "perigee": 698.0,
+      "apogee": 719.0,
+      "inclination": 81.0,
+      "period": 98.95
+    },
+    {
+      "noradId": 38010,
+      "name": "ELISA E12",
+      "kind": "dead payload",
+      "label": "trash",
+      "predicted": "not trash",
+      "confidence": 0.9819246425908321,
+      "trashProbability": 0.018075357409167832,
+      "perigee": 587.0,
+      "apogee": 590.0,
+      "inclination": 97.63,
+      "period": 96.44
+    },
+    {
+      "noradId": 28158,
+      "name": "USA 176 (DSP 22)",
+      "kind": "working payload",
+      "label": "not trash",
+      "predicted": "trash",
+      "confidence": 0.9801497774077622,
+      "trashProbability": 0.9801497774077622,
+      "perigee": 36127.0,
+      "apogee": 36169.0,
+      "inclination": 12.25,
+      "period": 1454.59
+    },
+    {
+      "noradId": 44065,
+      "name": "S5",
+      "kind": "working payload",
+      "label": "not trash",
+      "predicted": "trash",
+      "confidence": 0.9786482096313953,
+      "trashProbability": 0.9786482096313953,
+      "perigee": 36029.0,
+      "apogee": 36074.0,
+      "inclination": 6.91,
+      "period": 1449.64
+    },
+    {
+      "noradId": 28370,
+      "name": "SAUDICOMSAT 2",
+      "kind": "working payload",
+      "label": "not trash",
+      "predicted": "trash",
+      "confidence": 0.9769556305147186,
+      "trashProbability": 0.9769556305147186,
+      "perigee": 686.0,
+      "apogee": 765.0,
+      "inclination": 98.66,
+      "period": 99.31
+    },
+    {
+      "noradId": 55016,
+      "name": "TRANSPORTER-6 OBJECT H",
+      "kind": "dead payload",
+      "label": "trash",
+      "predicted": "not trash",
+      "confidence": 0.9748480522682856,
+      "trashProbability": 0.025151947731714412,
+      "perigee": 429.0,
+      "apogee": 436.0,
+      "inclination": 97.3,
+      "period": 93.22
+    },
+    {
+      "noradId": 57757,
+      "name": "BB4",
+      "kind": "working payload",
+      "label": "not trash",
+      "predicted": "trash",
+      "confidence": 0.9723962518962518,
+      "trashProbability": 0.9723962518962518,
+      "perigee": 601.0,
+      "apogee": 611.0,
+      "inclination": 81.0,
+      "period": 96.81
+    },
+    {
+      "noradId": 31573,
+      "name": "GLOBALSTAR M069",
+      "kind": "working payload",
+      "label": "not trash",
+      "predicted": "trash",
+      "confidence": 0.9710076999986335,
+      "trashProbability": 0.9710076999986335,
+      "perigee": 1575.0,
+      "apogee": 1580.0,
+      "inclination": 52.0,
+      "period": 117.7
+    },
+    {
+      "noradId": 31574,
+      "name": "GLOBALSTAR M072",
+      "kind": "working payload",
+      "label": "not trash",
+      "predicted": "trash",
+      "confidence": 0.9699622112038353,
+      "trashProbability": 0.9699622112038353,
+      "perigee": 1717.0,
+      "apogee": 1719.0,
+      "inclination": 51.99,
+      "period": 120.84
+    },
+    {
+      "noradId": 28372,
+      "name": "APRIZESAT 1",
+      "kind": "working payload",
+      "label": "not trash",
+      "predicted": "trash",
+      "confidence": 0.9696702344437652,
+      "trashProbability": 0.9696702344437652,
+      "perigee": 687.0,
+      "apogee": 752.0,
+      "inclination": 98.63,
+      "period": 99.18
+    },
+    {
+      "noradId": 28366,
+      "name": "APRIZESAT 2",
+      "kind": "working payload",
+      "label": "not trash",
+      "predicted": "trash",
+      "confidence": 0.9674080641601618,
+      "trashProbability": 0.9674080641601618,
+      "perigee": 690.0,
+      "apogee": 840.0,
+      "inclination": 98.12,
+      "period": 100.13
+    }
+  ],
+  "orbitConventions": {
+    "geostationary": {
+      "population": "training population with a period of 1,300-1,600 minutes",
+      "measure": "median perigee minus 35,786 km",
+      "byKind": {
+        "deadPayload": {
+          "medianOffsetKm": 255.0,
+          "rows": 693
+        },
+        "debris": {
+          "medianOffsetKm": -555.5,
+          "rows": 170
+        },
+        "rocketBody": {
+          "medianOffsetKm": -137.0,
+          "rows": 311
+        },
+        "workingPayload": {
+          "medianOffsetKm": -10.0,
+          "rows": 628
+        }
+      }
+    },
+    "globalstar": {
+      "population": "training population named GLOBALSTAR*",
+      "byLabel": {
+        "notTrash": {
+          "medianPerigeeKm": 1413.0,
+          "rows": 36
+        },
+        "trash": {
+          "medianPerigeeKm": 1662.5,
+          "rows": 60
+        }
+      }
+    }
+  },
+  "comparison": {
+    "baseline": {
+      "label": "Baseline (most frequent)",
+      "groupedCv": {
+        "balancedAccuracy": {
+          "mean": 0.5,
+          "std": 0.0,
+          "folds": 5
+        },
+        "trashRecall": {
+          "mean": 0.0,
+          "std": 0.0,
+          "folds": 5
+        },
+        "notTrashRecall": {
+          "mean": 1.0,
+          "std": 0.0,
+          "folds": 5
+        },
+        "trashPrecision": null,
+        "rocAuc": {
+          "mean": 0.5,
+          "std": 0.0,
+          "folds": 5
+        },
+        "prAuc": {
+          "mean": 0.4813315501941019,
+          "std": 8.838123730675485e-05,
+          "folds": 5
+        },
+        "brierScore": {
+          "mean": 0.4813315501941019,
+          "std": 8.838123730675485e-05,
+          "folds": 5
+        }
+      },
+      "groupedCvMethod": "plain",
+      "randomCv": {
+        "balancedAccuracy": {
+          "mean": 0.5,
+          "std": 0.0,
+          "folds": 5
+        },
+        "trashRecall": {
+          "mean": 0.0,
+          "std": 0.0,
+          "folds": 5
+        },
+        "notTrashRecall": {
+          "mean": 1.0,
+          "std": 0.0,
+          "folds": 5
+        },
+        "trashPrecision": null,
+        "rocAuc": {
+          "mean": 0.5,
+          "std": 0.0,
+          "folds": 5
+        },
+        "prAuc": {
+          "mean": 0.48133153666840434,
+          "std": 3.608317678087669e-05,
+          "folds": 5
+        },
+        "brierScore": {
+          "mean": 0.48133153666840434,
+          "std": 3.608317678087669e-05,
+          "folds": 5
+        }
+      },
+      "test": {
+        "rows": 6669,
+        "support": {
+          "notTrash": 3458,
+          "trash": 3211
+        },
+        "balancedAccuracy": 0.5,
+        "trashRecall": 0.0,
+        "notTrashRecall": 1.0,
+        "trashPrecision": null,
+        "rocAuc": 0.5,
+        "prAuc": 0.48148148148148145,
+        "brierScore": 0.48148148148148145,
+        "confusionMatrix": [
+          [
+            3458,
+            0
+          ],
+          [
+            3211,
+            0
+          ]
+        ],
+        "launchWeighted": {
+          "balancedAccuracy": 0.5,
+          "trashRecall": 0.0,
+          "notTrashRecall": 1.0,
+          "launches": {
+            "notTrash": 402,
+            "trash": 491
+          }
+        }
+      },
+      "testExcludingStarlink": {
+        "rows": 4471,
+        "support": {
+          "notTrash": 1260,
+          "trash": 3211
+        },
+        "balancedAccuracy": 0.5,
+        "trashRecall": 0.0,
+        "notTrashRecall": 1.0,
+        "trashPrecision": null,
+        "rocAuc": 0.5,
+        "prAuc": 0.718183851487363,
+        "brierScore": 0.718183851487363,
+        "confusionMatrix": [
+          [
+            1260,
+            0
+          ],
+          [
+            3211,
+            0
+          ]
+        ],
+        "launchWeighted": {
+          "balancedAccuracy": 0.5,
+          "trashRecall": 0.0,
+          "notTrashRecall": 1.0,
+          "launches": {
+            "notTrash": 319,
+            "trash": 491
+          }
+        }
+      },
+      "testExcludingFengyun1c": {
+        "rows": 4354,
+        "support": {
+          "notTrash": 3458,
+          "trash": 896
+        },
+        "balancedAccuracy": 0.5,
+        "trashRecall": 0.0,
+        "notTrashRecall": 1.0,
+        "trashPrecision": null,
+        "rocAuc": 0.5,
+        "prAuc": 0.2057877813504823,
+        "brierScore": 0.2057877813504823,
+        "confusionMatrix": [
+          [
+            3458,
+            0
+          ],
+          [
+            896,
+            0
+          ]
+        ],
+        "launchWeighted": {
+          "balancedAccuracy": 0.5,
+          "trashRecall": 0.0,
+          "notTrashRecall": 1.0,
+          "launches": {
+            "notTrash": 402,
+            "trash": 490
+          }
+        }
+      },
+      "correctByKind": {
+        "debris": {
+          "share": 0.0,
+          "rows": 2521
+        },
+        "rocketBody": {
+          "share": 0.0,
+          "rows": 423
+        },
+        "deadPayload": {
+          "share": 0.0,
+          "rows": 267
+        },
+        "workingPayload": {
+          "share": 1.0,
+          "rows": 3458
+        }
+      },
+      "correctByKindExcludingFengyun1c": {
+        "debris": {
+          "share": 0.0,
+          "rows": 208
+        },
+        "rocketBody": {
+          "share": 0.0,
+          "rows": 422
+        },
+        "deadPayload": {
+          "share": 0.0,
+          "rows": 266
+        },
+        "workingPayload": {
+          "share": 1.0,
+          "rows": 3458
+        }
+      }
+    },
+    "naive_bayes": {
+      "label": "Naive Bayes",
+      "groupedCv": {
+        "balancedAccuracy": {
+          "mean": 0.6336078674165673,
+          "std": 0.030117782260536113,
+          "folds": 5
+        },
+        "trashRecall": {
+          "mean": 0.3194704049844237,
+          "std": 0.057439793509360036,
+          "folds": 5
+        },
+        "notTrashRecall": {
+          "mean": 0.947745329848711,
+          "std": 0.003997741880255644,
+          "folds": 5
+        },
+        "trashPrecision": {
+          "mean": 0.8459445413748414,
+          "std": 0.030850355430175308,
+          "folds": 5
+        },
+        "rocAuc": {
+          "mean": 0.875960825635083,
+          "std": 0.016113650137677637,
+          "folds": 5
+        },
+        "prAuc": {
+          "mean": 0.7831673422694391,
+          "std": 0.01870841414217815,
+          "folds": 5
+        },
+        "brierScore": {
+          "mean": 0.24712491946981702,
+          "std": 0.025091835189041543,
+          "folds": 5
+        }
+      },
+      "groupedCvMethod": "plain",
+      "randomCv": {
+        "balancedAccuracy": {
+          "mean": 0.6318580603030939,
+          "std": 0.004199864490886232,
+          "folds": 5
+        },
+        "trashRecall": {
+          "mean": 0.3160436137071651,
+          "std": 0.006391988949745552,
+          "folds": 5
+        },
+        "notTrashRecall": {
+          "mean": 0.9476725068990225,
+          "std": 0.004317710763999254,
+          "folds": 5
+        },
+        "trashPrecision": {
+          "mean": 0.8486579814305202,
+          "std": 0.011307229495592154,
+          "folds": 5
+        },
+        "rocAuc": {
+          "mean": 0.8759179125893887,
+          "std": 0.005731766930214775,
+          "folds": 5
+        },
+        "prAuc": {
+          "mean": 0.7835459098822406,
+          "std": 0.009241848215528441,
+          "folds": 5
+        },
+        "brierScore": {
+          "mean": 0.2463773136249209,
+          "std": 0.004667890608605831,
+          "folds": 5
+        }
+      },
+      "test": {
+        "rows": 6669,
+        "support": {
+          "notTrash": 3458,
+          "trash": 3211
+        },
+        "balancedAccuracy": 0.5515304533523158,
+        "trashRecall": 0.14730613516038618,
+        "notTrashRecall": 0.9557547715442453,
+        "trashPrecision": 0.755591054313099,
+        "rocAuc": 0.9013477384619346,
+        "prAuc": 0.793310154051233,
+        "brierScore": 0.2867817129318097,
+        "confusionMatrix": [
+          [
+            3305,
+            153
+          ],
+          [
+            2738,
+            473
+          ]
+        ],
+        "launchWeighted": {
+          "balancedAccuracy": 0.6209361590738971,
+          "trashRecall": 0.5453549052124709,
+          "notTrashRecall": 0.6965174129353234,
+          "launches": {
+            "notTrash": 402,
+            "trash": 491
+          }
+        }
+      },
+      "testExcludingStarlink": {
+        "rows": 4471,
+        "support": {
+          "notTrash": 1260,
+          "trash": 3211
+        },
+        "balancedAccuracy": 0.5129387818659074,
+        "trashRecall": 0.14730613516038618,
+        "notTrashRecall": 0.8785714285714286,
+        "trashPrecision": 0.755591054313099,
+        "rocAuc": 0.740774767292986,
+        "prAuc": 0.7955030682121238,
+        "brierScore": 0.42490682097567367,
+        "confusionMatrix": [
+          [
+            1107,
+            153
+          ],
+          [
+            2738,
+            473
+          ]
+        ],
+        "launchWeighted": {
+          "balancedAccuracy": 0.5814548820733201,
+          "trashRecall": 0.5453549052124709,
+          "notTrashRecall": 0.6175548589341693,
+          "launches": {
+            "notTrash": 319,
+            "trash": 491
+          }
+        }
+      },
+      "testExcludingFengyun1c": {
+        "rows": 4354,
+        "support": {
+          "notTrash": 3458,
+          "trash": 896
+        },
+        "balancedAccuracy": 0.7384800643435512,
+        "trashRecall": 0.5212053571428571,
+        "notTrashRecall": 0.9557547715442453,
+        "trashPrecision": 0.7532258064516129,
+        "rocAuc": 0.8928739258861438,
+        "prAuc": 0.5996883806363574,
+        "brierScore": 0.1119889868964921,
+        "confusionMatrix": [
+          [
+            3305,
+            153
+          ],
+          [
+            429,
+            467
+          ]
+        ],
+        "launchWeighted": {
+          "balancedAccuracy": 0.6214899989846685,
+          "trashRecall": 0.5464625850340136,
+          "notTrashRecall": 0.6965174129353234,
+          "launches": {
+            "notTrash": 402,
+            "trash": 490
+          }
+        }
+      },
+      "correctByKind": {
+        "debris": {
+          "share": 0.02459341531138437,
+          "rows": 2521
+        },
+        "rocketBody": {
+          "share": 0.5650118203309693,
+          "rows": 423
+        },
+        "deadPayload": {
+          "share": 0.6441947565543071,
+          "rows": 267
+        },
+        "workingPayload": {
+          "share": 0.9557547715442453,
+          "rows": 3458
+        }
+      },
+      "correctByKindExcludingFengyun1c": {
+        "debris": {
+          "share": 0.2692307692307692,
+          "rows": 208
+        },
+        "rocketBody": {
+          "share": 0.566350710900474,
+          "rows": 422
+        },
+        "deadPayload": {
+          "share": 0.6466165413533834,
+          "rows": 266
+        },
+        "workingPayload": {
+          "share": 0.9557547715442453,
+          "rows": 3458
+        }
+      }
+    },
+    "naive_bayes_no_period": {
+      "label": "Naive Bayes, no period",
+      "groupedCv": {
+        "balancedAccuracy": {
+          "mean": 0.6591003885127369,
+          "std": 0.04006735446875081,
+          "folds": 5
+        },
+        "trashRecall": {
+          "mean": 0.37110591900311524,
+          "std": 0.07838041209080532,
+          "folds": 5
+        },
+        "notTrashRecall": {
+          "mean": 0.9470948580223585,
+          "std": 0.0036634678382960585,
+          "folds": 5
+        },
+        "trashPrecision": {
+          "mean": 0.8623329967939306,
+          "std": 0.027251587929108857,
+          "folds": 5
+        },
+        "rocAuc": {
+          "mean": 0.8747276644320149,
+          "std": 0.01619240848686657,
+          "folds": 5
+        },
+        "prAuc": {
+          "mean": 0.7792394194298945,
+          "std": 0.01877393306486031,
+          "folds": 5
+        },
+        "brierScore": {
+          "mean": 0.2024481424794903,
+          "std": 0.018969197521557422,
+          "folds": 5
+        }
+      },
+      "groupedCvMethod": "plain",
+      "randomCv": {
+        "balancedAccuracy": {
+          "mean": 0.6590888888149159,
+          "std": 0.003532842790834986,
+          "folds": 5
+        },
+        "trashRecall": {
+          "mean": 0.37079439252336444,
+          "std": 0.00506769423208642,
+          "folds": 5
+        },
+        "notTrashRecall": {
+          "mean": 0.9473833851064676,
+          "std": 0.004121080015667972,
+          "folds": 5
+        },
+        "trashPrecision": {
+          "mean": 0.8674309135428914,
+          "std": 0.009367558918590225,
+          "folds": 5
+        },
+        "rocAuc": {
+          "mean": 0.8746402416300967,
+          "std": 0.005741709239025117,
+          "folds": 5
+        },
+        "prAuc": {
+          "mean": 0.7796328431151278,
+          "std": 0.009232204682042888,
+          "folds": 5
+        },
+        "brierScore": {
+          "mean": 0.20167140314896476,
+          "std": 0.0038386206122047123,
+          "folds": 5
+        }
+      },
+      "test": {
+        "rows": 6669,
+        "support": {
+          "notTrash": 3458,
+          "trash": 3211
+        },
+        "balancedAccuracy": 0.5563576100013348,
+        "trashRecall": 0.15696044845842416,
+        "notTrashRecall": 0.9557547715442453,
+        "trashPrecision": 0.7671232876712328,
+        "rocAuc": 0.9021071292129662,
+        "prAuc": 0.7909295821332462,
+        "brierScore": 0.2225425294998715,
+        "confusionMatrix": [
+          [
+            3305,
+            153
+          ],
+          [
+            2707,
+            504
+          ]
+        ],
+        "launchWeighted": {
+          "balancedAccuracy": 0.624678393300047,
+          "trashRecall": 0.5528393736647708,
+          "notTrashRecall": 0.6965174129353234,
+          "launches": {
+            "notTrash": 402,
+            "trash": 491
+          }
+        }
+      },
+      "testExcludingStarlink": {
+        "rows": 4471,
+        "support": {
+          "notTrash": 1260,
+          "trash": 3211
+        },
+        "balancedAccuracy": 0.5177659385149264,
+        "trashRecall": 0.15696044845842416,
+        "notTrashRecall": 0.8785714285714286,
+        "trashPrecision": 0.7671232876712328,
+        "rocAuc": 0.7429775128155695,
+        "prAuc": 0.793152989389796,
+        "brierScore": 0.32219543075885243,
+        "confusionMatrix": [
+          [
+            1107,
+            153
+          ],
+          [
+            2707,
+            504
+          ]
+        ],
+        "launchWeighted": {
+          "balancedAccuracy": 0.58519711629947,
+          "trashRecall": 0.5528393736647708,
+          "notTrashRecall": 0.6175548589341693,
+          "launches": {
+            "notTrash": 319,
+            "trash": 491
+          }
+        }
+      },
+      "testExcludingFengyun1c": {
+        "rows": 4354,
+        "support": {
+          "notTrash": 3458,
+          "trash": 896
+        },
+        "balancedAccuracy": 0.7451764929149798,
+        "trashRecall": 0.5345982142857143,
+        "notTrashRecall": 0.9557547715442453,
+        "trashPrecision": 0.7579113924050633,
+        "rocAuc": 0.8915496803478477,
+        "prAuc": 0.5833527274251764,
+        "brierScore": 0.11327735437985631,
+        "confusionMatrix": [
+          [
+            3305,
+            153
+          ],
+          [
+            417,
+            479
+          ]
+        ],
+        "launchWeighted": {
+          "balancedAccuracy": 0.625231495583308,
+          "trashRecall": 0.5539455782312925,
+          "notTrashRecall": 0.6965174129353234,
+          "launches": {
+            "notTrash": 402,
+            "trash": 490
+          }
+        }
+      },
+      "correctByKind": {
+        "debris": {
+          "share": 0.03332011106703689,
+          "rows": 2521
+        },
+        "rocketBody": {
+          "share": 0.5768321513002365,
+          "rows": 423
+        },
+        "deadPayload": {
+          "share": 0.6591760299625468,
+          "rows": 267
+        },
+        "workingPayload": {
+          "share": 0.9557547715442453,
+          "rows": 3458
+        }
+      },
+      "correctByKindExcludingFengyun1c": {
+        "debris": {
+          "share": 0.28365384615384615,
+          "rows": 208
+        },
+        "rocketBody": {
+          "share": 0.5781990521327014,
+          "rows": 422
+        },
+        "deadPayload": {
+          "share": 0.6616541353383458,
+          "rows": 266
+        },
+        "workingPayload": {
+          "share": 0.9557547715442453,
+          "rows": 3458
+        }
+      }
+    },
+    "logistic_regression": {
+      "label": "Logistic regression",
+      "groupedCv": {
+        "balancedAccuracy": {
+          "mean": 0.8650003342653718,
+          "std": 0.021139312691687753,
+          "folds": 5
+        },
+        "trashRecall": {
+          "mean": 0.8938473520249222,
+          "std": 0.05053887081583675,
+          "folds": 5
+        },
+        "notTrashRecall": {
+          "mean": 0.8361533165058219,
+          "std": 0.016656694877324137,
+          "folds": 5
+        },
+        "trashPrecision": {
+          "mean": 0.8352486501878544,
+          "std": 0.010802970735625703,
+          "folds": 5
+        },
+        "rocAuc": {
+          "mean": 0.9305494112462188,
+          "std": 0.010036999476207923,
+          "folds": 5
+        },
+        "prAuc": {
+          "mean": 0.9111236104645368,
+          "std": 0.01417065701196068,
+          "folds": 5
+        },
+        "brierScore": {
+          "mean": 0.10177615046752539,
+          "std": 0.00865606214573353,
+          "folds": 5
+        }
+      },
+      "groupedCvMethod": "plain",
+      "randomCv": {
+        "balancedAccuracy": {
+          "mean": 0.8667412278835875,
+          "std": 0.0036989597599106964,
+          "folds": 5
+        },
+        "trashRecall": {
+          "mean": 0.8990654205607477,
+          "std": 0.004694911798474024,
+          "folds": 5
+        },
+        "notTrashRecall": {
+          "mean": 0.8344170352064275,
+          "std": 0.005677568464501293,
+          "folds": 5
+        },
+        "trashPrecision": {
+          "mean": 0.834428774854468,
+          "std": 0.004766332931444257,
+          "folds": 5
+        },
+        "rocAuc": {
+          "mean": 0.93109789892866,
+          "std": 0.002670789857214401,
+          "folds": 5
+        },
+        "prAuc": {
+          "mean": 0.9127846752894596,
+          "std": 0.004002323539931523,
+          "folds": 5
+        },
+        "brierScore": {
+          "mean": 0.10080797762662805,
+          "std": 0.0021326267142377157,
+          "folds": 5
+        }
+      },
+      "test": {
+        "rows": 6669,
+        "support": {
+          "notTrash": 3458,
+          "trash": 3211
+        },
+        "balancedAccuracy": 0.9050696267295457,
+        "trashRecall": 0.9451884148240424,
+        "notTrashRecall": 0.8649508386350492,
+        "trashPrecision": 0.8666476299257567,
+        "rocAuc": 0.9455492875398135,
+        "prAuc": 0.9215749041825152,
+        "brierScore": 0.08353253751376342,
+        "confusionMatrix": [
+          [
+            2991,
+            467
+          ],
+          [
+            176,
+            3035
+          ]
+        ],
+        "launchWeighted": {
+          "balancedAccuracy": 0.6854430155713536,
+          "trashRecall": 0.8409695615389465,
+          "notTrashRecall": 0.5299164696037607,
+          "launches": {
+            "notTrash": 402,
+            "trash": 491
+          }
+        }
+      },
+      "testExcludingStarlink": {
+        "rows": 4471,
+        "support": {
+          "notTrash": 1260,
+          "trash": 3211
+        },
+        "balancedAccuracy": 0.7872767470945609,
+        "trashRecall": 0.9451884148240424,
+        "notTrashRecall": 0.6293650793650793,
+        "trashPrecision": 0.8666476299257567,
+        "rocAuc": 0.8572360388149862,
+        "prAuc": 0.9227145191173155,
+        "brierScore": 0.12015722953867612,
+        "confusionMatrix": [
+          [
+            793,
+            467
+          ],
+          [
+            176,
+            3035
+          ]
+        ],
+        "launchWeighted": {
+          "balancedAccuracy": 0.6242879481373601,
+          "trashRecall": 0.8409695615389465,
+          "notTrashRecall": 0.40760633473577373,
+          "launches": {
+            "notTrash": 319,
+            "trash": 491
+          }
+        }
+      },
+      "testExcludingFengyun1c": {
+        "rows": 4354,
+        "support": {
+          "notTrash": 3458,
+          "trash": 896
+        },
+        "balancedAccuracy": 0.8565825621746674,
+        "trashRecall": 0.8482142857142857,
+        "notTrashRecall": 0.8649508386350492,
+        "trashPrecision": 0.6193969030154849,
+        "rocAuc": 0.9196783597042055,
+        "prAuc": 0.7619001311917043,
+        "brierScore": 0.10491409601011634,
+        "confusionMatrix": [
+          [
+            2991,
+            467
+          ],
+          [
+            136,
+            760
+          ]
+        ],
+        "launchWeighted": {
+          "balancedAccuracy": 0.6852983708563021,
+          "trashRecall": 0.8406802721088436,
+          "notTrashRecall": 0.5299164696037607,
+          "launches": {
+            "notTrash": 402,
+            "trash": 490
+          }
+        }
+      },
+      "correctByKind": {
+        "debris": {
+          "share": 0.9702499008330028,
+          "rows": 2521
+        },
+        "rocketBody": {
+          "share": 0.8463356973995272,
+          "rows": 423
+        },
+        "deadPayload": {
+          "share": 0.8651685393258427,
+          "rows": 267
+        },
+        "workingPayload": {
+          "share": 0.8649508386350492,
+          "rows": 3458
+        }
+      },
+      "correctByKindExcludingFengyun1c": {
+        "debris": {
+          "share": 0.8317307692307693,
+          "rows": 208
+        },
+        "rocketBody": {
+          "share": 0.8459715639810427,
+          "rows": 422
+        },
+        "deadPayload": {
+          "share": 0.8646616541353384,
+          "rows": 266
+        },
+        "workingPayload": {
+          "share": 0.8649508386350492,
+          "rows": 3458
+        }
+      }
+    },
+    "random_forest": {
+      "label": "Random forest",
+      "groupedCv": {
+        "balancedAccuracy": {
+          "mean": 0.9595581150084775,
+          "std": 0.0045038205304972,
+          "folds": 5
+        },
+        "trashRecall": {
+          "mean": 0.9697819314641745,
+          "std": 0.007782708370937295,
+          "folds": 5
+        },
+        "notTrashRecall": {
+          "mean": 0.9493342985527811,
+          "std": 0.008580351980182485,
+          "folds": 5
+        },
+        "trashPrecision": {
+          "mean": 0.9468031664875316,
+          "std": 0.008422811121900384,
+          "folds": 5
+        },
+        "rocAuc": {
+          "mean": 0.9916123100127543,
+          "std": 0.0012574193762732435,
+          "folds": 5
+        },
+        "prAuc": {
+          "mean": 0.9896970349184425,
+          "std": 0.0013177893572614578,
+          "folds": 5
+        },
+        "brierScore": {
+          "mean": 0.03234403975948455,
+          "std": 0.003687638518397806,
+          "folds": 5
+        }
+      },
+      "groupedCvMethod": "nested (tuned inside each outer fold)",
+      "randomCv": {
+        "balancedAccuracy": {
+          "mean": 0.9668625415659271,
+          "std": 0.0012179689012704424,
+          "folds": 5
+        },
+        "trashRecall": {
+          "mean": 0.9749221183800623,
+          "std": 0.00370736144405354,
+          "folds": 5
+        },
+        "notTrashRecall": {
+          "mean": 0.9588029647517919,
+          "std": 0.003068598413489419,
+          "folds": 5
+        },
+        "trashPrecision": {
+          "mean": 0.956466222971471,
+          "std": 0.0029661080137056276,
+          "folds": 5
+        },
+        "rocAuc": {
+          "mean": 0.9947407198557029,
+          "std": 0.0006067441597123757,
+          "folds": 5
+        },
+        "prAuc": {
+          "mean": 0.9935909121292162,
+          "std": 0.0010692921798247529,
+          "folds": 5
+        },
+        "brierScore": {
+          "mean": 0.025489186786023375,
+          "std": 0.0009321747642780637,
+          "folds": 5
+        }
+      },
+      "test": {
+        "rows": 6669,
+        "support": {
+          "notTrash": 3458,
+          "trash": 3211
+        },
+        "balancedAccuracy": 0.9741291097566401,
+        "trashRecall": 0.9800685144814699,
+        "notTrashRecall": 0.9681897050318103,
+        "trashPrecision": 0.9662265888854774,
+        "rocAuc": 0.9949620565800146,
+        "prAuc": 0.9931644907846462,
+        "brierScore": 0.022669464038528406,
+        "confusionMatrix": [
+          [
+            3348,
+            110
+          ],
+          [
+            64,
+            3147
+          ]
+        ],
+        "launchWeighted": {
+          "balancedAccuracy": 0.8906547604164505,
+          "trashRecall": 0.9206355141283197,
+          "notTrashRecall": 0.8606740067045814,
+          "launches": {
+            "notTrash": 402,
+            "trash": 491
+          }
+        }
+      },
+      "testExcludingStarlink": {
+        "rows": 4471,
+        "support": {
+          "notTrash": 1260,
+          "trash": 3211
+        },
+        "balancedAccuracy": 0.9463834635899413,
+        "trashRecall": 0.9800685144814699,
+        "notTrashRecall": 0.9126984126984127,
+        "trashPrecision": 0.9662265888854774,
+        "rocAuc": 0.9863261457391013,
+        "prAuc": 0.993205210310879,
+        "brierScore": 0.03364698900018074,
+        "confusionMatrix": [
+          [
+            1150,
+            110
+          ],
+          [
+            64,
+            3147
+          ]
+        ],
+        "launchWeighted": {
+          "balancedAccuracy": 0.872529278530056,
+          "trashRecall": 0.9206355141283197,
+          "notTrashRecall": 0.8244230429317922,
+          "launches": {
+            "notTrash": 319,
+            "trash": 491
+          }
+        }
+      },
+      "testExcludingFengyun1c": {
+        "rows": 4354,
+        "support": {
+          "notTrash": 3458,
+          "trash": 896
+        },
+        "balancedAccuracy": 0.9500546739444766,
+        "trashRecall": 0.9319196428571429,
+        "notTrashRecall": 0.9681897050318103,
+        "trashPrecision": 0.8835978835978836,
+        "rocAuc": 0.988455373925886,
+        "prAuc": 0.9559230755439634,
+        "brierScore": 0.03294577767232402,
+        "confusionMatrix": [
+          [
+            3348,
+            110
+          ],
+          [
+            61,
+            835
+          ]
+        ],
+        "launchWeighted": {
+          "balancedAccuracy": 0.890575098590386,
+          "trashRecall": 0.9204761904761904,
+          "notTrashRecall": 0.8606740067045814,
+          "launches": {
+            "notTrash": 402,
+            "trash": 490
+          }
+        }
+      },
+      "correctByKind": {
+        "debris": {
+          "share": 0.9940499801666005,
+          "rows": 2521
+        },
+        "rocketBody": {
+          "share": 0.9408983451536643,
+          "rows": 423
+        },
+        "deadPayload": {
+          "share": 0.9101123595505618,
+          "rows": 267
+        },
+        "workingPayload": {
+          "share": 0.9681897050318103,
+          "rows": 3458
+        }
+      },
+      "correctByKindExcludingFengyun1c": {
+        "debris": {
+          "share": 0.9423076923076923,
+          "rows": 208
+        },
+        "rocketBody": {
+          "share": 0.9407582938388626,
+          "rows": 422
+        },
+        "deadPayload": {
+          "share": 0.9097744360902256,
+          "rows": 266
+        },
+        "workingPayload": {
+          "share": 0.9681897050318103,
+          "rows": 3458
+        }
+      }
+    }
+  },
+  "tuning": {
+    "grid": {
+      "max_depth": [
+        null,
+        20,
+        12
+      ],
+      "min_samples_leaf": [
+        1,
+        5,
+        20
+      ]
+    },
+    "trees": 300,
+    "results": [
+      {
+        "params": {
+          "max_depth": null,
+          "min_samples_leaf": 1
+        },
+        "balancedAccuracy": {
+          "mean": 0.9557155687508025,
+          "std": 0.008146973371627021
+        }
+      },
+      {
+        "params": {
+          "max_depth": null,
+          "min_samples_leaf": 5
+        },
+        "balancedAccuracy": {
+          "mean": 0.9571012474332526,
+          "std": 0.0076325848726170615
+        }
+      },
+      {
+        "params": {
+          "max_depth": null,
+          "min_samples_leaf": 20
+        },
+        "balancedAccuracy": {
+          "mean": 0.9547997825461412,
+          "std": 0.005528868837670914
+        }
+      },
+      {
+        "params": {
+          "max_depth": 20,
+          "min_samples_leaf": 1
+        },
+        "balancedAccuracy": {
+          "mean": 0.9560965682151835,
+          "std": 0.007329649163818753
+        }
+      },
+      {
+        "params": {
+          "max_depth": 20,
+          "min_samples_leaf": 5
+        },
+        "balancedAccuracy": {
+          "mean": 0.9576018898569287,
+          "std": 0.007203291102095708
+        }
+      },
+      {
+        "params": {
+          "max_depth": 20,
+          "min_samples_leaf": 20
+        },
+        "balancedAccuracy": {
+          "mean": 0.9547997825461412,
+          "std": 0.005528868837670914
+        }
+      },
+      {
+        "params": {
+          "max_depth": 12,
+          "min_samples_leaf": 1
+        },
+        "balancedAccuracy": {
+          "mean": 0.9590461265165239,
+          "std": 0.005366232348757735
+        }
+      },
+      {
+        "params": {
+          "max_depth": 12,
+          "min_samples_leaf": 5
+        },
+        "balancedAccuracy": {
+          "mean": 0.9595581150084775,
+          "std": 0.0045038205304972
+        }
+      },
+      {
+        "params": {
+          "max_depth": 12,
+          "min_samples_leaf": 20
+        },
+        "balancedAccuracy": {
+          "mean": 0.9551230136931474,
+          "std": 0.0046704230801994035
+        }
+      }
+    ],
+    "bestMean": 0.9595581150084775,
+    "cutoff": 0.9575439452355473,
+    "nestedChoices": [
+      {
+        "max_depth": 12,
+        "min_samples_leaf": 5
+      },
+      {
+        "max_depth": 12,
+        "min_samples_leaf": 5
+      },
+      {
+        "max_depth": 12,
+        "min_samples_leaf": 5
+      },
+      {
+        "max_depth": 12,
+        "min_samples_leaf": 5
+      },
+      {
+        "max_depth": 12,
+        "min_samples_leaf": 5
+      }
+    ],
+    "rule": "simplest setting within one standard error of the best grouped-CV balanced accuracy"
+  }
 }

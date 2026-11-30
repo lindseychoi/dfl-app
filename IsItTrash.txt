@@ -19,7 +19,7 @@ One critical limitation: this is a categorization model, not a debris-detection 
 
 ## Your Python script is ready
 
-ml/app/training.py (run with ml/scripts/train.py)
+ml/training/train.py (run with make train)
 
 Python · Random Forest · SATCAT binary categorization
 
@@ -50,7 +50,7 @@ The script recognizes common object-type labels and excludes unknown categorizat
 Save the CSV as `satcat.csv` in the same folder as the Python script.
 
 ```
-cd ml && python scripts/train.py
+cd ml && python -m training.train
 ```
 
 You'll receive a categorization report, confusion matrix, baseline comparison, and saved model file.

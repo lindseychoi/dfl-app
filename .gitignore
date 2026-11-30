@@ -58,3 +58,6 @@ ml/data/*
 !ml/data/satcat-2026-11-03.csv
 !ml/data/gp-2026-11-15/
 !ml/data/README.md
+
+# Training's staging folders and publish lock (training/release.py); only left behind by a killed run
+ml/.models.*

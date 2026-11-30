@@ -61,13 +61,13 @@ ml/                  Python ML service (Flask)
   app/__init__.py      create_app(): builds the app and registers blueprints
   app/routers/         Blueprints: URL to service mapping
   app/services/        The model in memory and its predictions
-  app/training.py      Training (rows, labels, split by launch, report.json)
   app/schemas.py       Request and response shapes (Pydantic)
   app/security.py      Shared API key check
   app/errors.py        Turns every error into JSON
   models/              The committed v1 model and its report.json (the fallback)
   data/                Frozen CelesTrak catalog and globe positions (sources and contents: ml/data/README.md)
-  scripts/             Training (train.py) and data profiling
+  training/            Training and evaluation: dataset.py (rows and labels), train.py (models, report.json), release.py
+  scripts/             Data profiling and exploration
   tests/               pytest tests
 plan.md              Design decisions and the build checklist
 .github/workflows/   CI pipeline
@@ -79,7 +79,7 @@ plan.md              Design decisions and the build checklist
 |---|---|
 | Add a backend resource | "Adding a resource" below |
 | Retrain the model | "The model" below |
-| Change the trash rule | `shared/trash-definition.json`, then re-seed with `--force` to relabel, retrain with `ml/scripts/train.py` (it reads the same file), and run `make score`. `ml/scripts/profile_catalog.py` still hard-codes the rule. |
+| Change the trash rule | `shared/trash-definition.json`, then re-seed with `--force` to relabel, retrain with `make train` (`ml/training/dataset.py` reads the same file), and run `make score`. `ml/scripts/profile_catalog.py` still hard-codes the rule. |
 | Change colors or fonts | `frontend/src/styles/_tokens.scss`, plus the hex copies at the top of `globe.ts` |
 | Change what the globe plots | `globe.ts` (`isTrash`, `restyle`) and `orbit.worker.ts` |
 | Change auth rules | `backend/src/middleware/auth.ts` and `frontend/src/app/guards/` |
@@ -147,7 +147,7 @@ To load the catalog and positions over existing data, run `npm run seed -- --for
 | `make build` | Build the backend and frontend |
 | `make test` | Run all three test suites |
 | `make seed` | Create or update the admin login, load the catalog snapshot into Mongo (skipped if it's already there), then score it if the ML service is running |
-| `make train` | Train the model with the default settings into `ml/models/` (the committed v1). Pass settings with `ml/scripts/train.py --help`. |
+| `make train` | Train and compare the models, tune the forest, and publish the release to `ml/models/` plus figures to `resources/figures/`. Slow: it fits hundreds of forests. Needs `requirements-dev.txt` (matplotlib, jsonschema). |
 | `make score` | Score the catalog with the model the ML service has loaded (needs `make ml` running) |
 
 ## API
@@ -192,13 +192,15 @@ Frontend:
 
 ## The model
 
-A random forest on the four orbital values, trained by `ml/app/training.py` on the frozen Nov 3 snapshot: in-orbit objects with all four values, labels from `shared/trash-definition.json`, and a test set split by launch. The design is in `plan.md` §4.
+A tuned random forest on the four orbital values (300 trees, depth 12, at least 5 objects per leaf), trained by `ml/training/train.py` on the frozen Nov 3 snapshot: in-orbit objects with all four values, labels from `shared/trash-definition.json`, and every split grouped by launch. It's compared against a baseline, Naive Bayes and logistic regression, and its headline score is the grouped 5-fold cross-validation mean (96.0%). The design is in `plan.md` §4.
 
-1. **Train:** `make train` (or `python scripts/train.py` from `ml/`, with `--starlink`, `--blank-status`, `--trees` and `--test-share`). It writes `ml/models/model.joblib` (compressed, ~5.5 MB) and `report.json`, and prints the scores.
+1. **Train:** `make train` (or `python -m training.train` from `ml/`). It writes the release to `ml/models/`: `model.joblib` (the forest, ~4.5 MB), the two comparison models, `report.json` (checked against `training/report_schema.json`) and `manifest.json` (digests and package versions). It only replaces the old release after the new one reproduces its own reported results.
 2. **Load:** the ML service loads `ml/models/model.joblib` at startup, so restart `make ml` after training.
 3. **Score:** `make score` writes the new predictions onto the catalog. Only objects the loaded model hasn't scored are sent.
 
 The committed `ml/models/` files are v1, the fallback the service always starts with. Training from the Admin page (plan.md §9, step 9) will add newer versions in Mongo.
+
+scikit-learn, numpy, scipy and joblib are pinned exactly in `ml/requirements.txt`, because a pickled model is only trusted with the versions that wrote it. `ml/tests/test_model_artifact.py` checks the release against them; retrain after changing any of them.
 
 If the inputs or outputs change shape, update `ml/app/schemas.py`, the checks in `backend/src/app/controllers/ml.controller.ts`, and `frontend/src/app/models/ml.model.ts`.
 

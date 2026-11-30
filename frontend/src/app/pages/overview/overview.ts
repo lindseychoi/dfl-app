@@ -8,6 +8,12 @@ import { CatalogService } from '../../services/catalog.service';
 import { MlService } from '../../services/ml.service';
 
 /** What each orbit regime means (regimeFor in backend/src/app/services/catalog.service.ts). */
+const REGIME_NAMES: Record<Regime, string> = {
+  LEO: 'Low (LEO)',
+  MEO: 'Medium (MEO)',
+  GEO: 'Geostationary (GEO)',
+  HEO: 'Elliptical (HEO)',
+};
 const REGIME_TIPS: Record<Regime, string> = {
   LEO: 'Low Earth orbit: the whole orbit below 2,000 km. Home to the ISS, Starlink and most debris.',
   MEO: 'Medium Earth orbit: between 2,000 km and the GEO region. Mostly navigation satellites (GPS, Galileo).',
@@ -36,18 +42,15 @@ const REGIME_TIPS: Record<Regime, string> = {
       <a class="panel tile link" routerLink="/data" [queryParams]="{ filter: 'trash' }">
         <span class="muted">Trash</span>
         <span class="value trash">{{ trashShare() }}</span>
-        <span class="dim">{{ count(summary()?.labels?.trash) }} objects, by catalog label</span>
+        <span class="dim">{{ count(summary()?.labels?.trash) }} objects the catalog says are trash</span>
       </a>
       <a class="panel tile link" routerLink="/findings">
         <span class="muted">
           <span class="tip" tabindex="0" [attr.data-tip]="accuracyTip">Model accuracy</span>
         </span>
         @if (report(); as r) {
-          <span class="value">{{ (r.metrics.balancedAccuracy * 100).toFixed(0) }}%</span>
-          <span class="dim">
-            Right on trash and working objects alike, on {{ r.counts.test.toLocaleString() }} objects from launches it
-            never saw
-          </span>
+          <span class="value">{{ (r.metrics.groupedCvBalancedAccuracy * 100).toFixed(0) }}%</span>
+          <span class="dim">Right on trash and working objects alike, averaged over 5 rounds on launches it never saw</span>
           <span class="dim">
             Always guessing scores {{ (r.metrics.baselineBalancedAccuracy * 100).toFixed(0) }}% · model
             {{ r.modelVersion }} · Findings →
@@ -60,7 +63,7 @@ const REGIME_TIPS: Record<Regime, string> = {
       <a class="panel tile link" routerLink="/data" [queryParams]="{ filter: 'unknown' }">
         <span class="muted">Unknown</span>
         <span class="value unknown">{{ count(summary()?.labels?.unknown) }}</span>
-        <span class="dim">No catalog label · Review →</span>
+        <span class="dim">Type or working status never recorded · Review →</span>
       </a>
     </div>
 
@@ -69,7 +72,7 @@ const REGIME_TIPS: Record<Regime, string> = {
         <h2>Trash share by orbit</h2>
         @for (r of regimeRows(); track r.regime) {
           <div class="regime">
-            <span class="tip" tabindex="0" [attr.data-tip]="r.tip">{{ r.regime }}</span>
+            <span class="tip" tabindex="0" [attr.data-tip]="r.tip">{{ r.name }}</span>
             <span class="track"><span class="fill" [style.width.%]="r.share * 100"></span></span>
             <span class="share">{{ (r.share * 100).toFixed(0) }}%</span>
             <span class="dim detail">
@@ -86,7 +89,7 @@ const REGIME_TIPS: Record<Regime, string> = {
             </div>
           }
         }
-        <p class="dim note">By catalog label, for objects in Earth orbit with orbital values.</p>
+        <p class="dim note">What the catalog says, for objects in Earth orbit. Objects with no recorded orbit are left out.</p>
       </section>
       <section class="panel wide">
         <h2>Recent categorizations</h2>
@@ -131,7 +134,7 @@ const REGIME_TIPS: Record<Regime, string> = {
     }
     .regime {
       display: grid;
-      grid-template-columns: 48px 1fr 44px;
+      grid-template-columns: 132px 1fr 44px;
       align-items: center;
       gap: 4px 12px;
       margin-bottom: 14px;
@@ -179,12 +182,13 @@ export class Overview {
   protected readonly error = signal('');
   protected readonly report = signal<ModelReport | null>(null);
   protected readonly accuracyTip =
-    'Balanced accuracy: the average of how much real trash the model catches and how many working objects it gets right, so neither side can hide the other.';
+    'Balanced accuracy, cross-validated: the average of how much real trash the model catches and how many working objects it gets right, over 5 rounds of training on some launches and testing on others.';
   protected readonly reportError = signal(false);
   protected readonly regimeRows = computed(() =>
     (this.summary()?.regimes ?? []).map((r) => ({
       ...r,
       share: r.total ? r.trash / r.total : 0,
+      name: REGIME_NAMES[r.regime],
       tip: REGIME_TIPS[r.regime],
     })),
   );

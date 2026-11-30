@@ -17,11 +17,15 @@ describe('disagrees', () => {
 describe('predictionUpdate', () => {
   it('sets the prediction with the scoring model version and the disagreement', () => {
     const scoredAt = new Date('2026-11-29T00:00:00Z');
-    expect(predictionUpdate({ noradId: 27386, label: 'trash' }, { isTrash: false, confidence: 0.62 }, 'v2', scoredAt)).toEqual({
+    const release = { modelVersion: 'v2', releaseId: 'v2-abc123' };
+    expect(predictionUpdate({ noradId: 27386, label: 'trash' }, { isTrash: false, confidence: 0.62 }, release, scoredAt)).toEqual({
       updateOne: {
         filter: { noradId: 27386 },
         update: {
-          $set: { prediction: { isTrash: false, confidence: 0.62, modelVersion: 'v2', scoredAt }, disagrees: true },
+          $set: {
+            prediction: { isTrash: false, confidence: 0.62, modelVersion: 'v2', releaseId: 'v2-abc123', scoredAt },
+            disagrees: true,
+          },
         },
       },
     });

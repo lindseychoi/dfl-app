@@ -20,10 +20,11 @@ def predict():
 
 @bp.post("/predict/batch")
 def predict_batch():
-    """Many objects at once, for Express's scoring job. The version comes back so Express stores the one that scored."""
+    """Many objects at once, for Express's scoring job. The version and release come back so Express stores the one that scored."""
     items = BatchRequest.model_validate(request.get_json()).root
     results = predict_service.predict([item.features() for item in items])
     return BatchResponse(
         modelVersion=predict_service.version(),
+        releaseId=predict_service.release(),
         predictions=[BatchResult(noradId=item.noradId, isTrash=t, confidence=c) for item, (t, c) in zip(items, results)],
     ).model_dump()
