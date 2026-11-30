@@ -26,7 +26,7 @@ gp-2026-11-15/*.json ───┘                     ├─ GET /objects       
                                                                           orbit.worker.ts runs SGP4
 coastlines.json ──────────────────────────────────────────────────────→  (satellite.js) every 5 s
 
-satcat-2026-11-03.csv ─→ space_debris_categorizer.py ─→ ml/models/ (model + report.json, not yet)
+satcat-2026-11-03.csv ─→ ml/app/training.py ─→ ml/models/ (v1 model + report.json)
                      └─→ ml/scripts/profile_catalog.py (prints counts)
 ```
 
@@ -111,7 +111,7 @@ From `ml/scripts/profile_catalog.py` (plan.md §4):
 | `backend/src/scripts/seed.ts` | `npm run seed`: loads it into `objects` and records a `seed` snapshot. The file name is hard-coded in `CATALOG_FILE`. Skipped if `objects` already has data, unless run with `--force`. |
 | `backend/src/app/services/catalog.service.spec.ts` | Checks that parsing this file reproduces the counts above |
 | `ml/scripts/profile_catalog.py` | Prints counts by orbit, type, status and label |
-| `space_debris_categorizer.py` | Training data (`--csv`). Uses the same rows as the app (in Earth orbit, all four orbital values) and the same labels (`shared/trash-definition.json`); unknowns are predicted, not trained on. |
+| `ml/app/training.py` (run with `ml/scripts/train.py`) | Training data, always this file. Uses the same rows as the app (in Earth orbit, all four orbital values) and the same labels (`shared/trash-definition.json`); unknowns are predicted, not trained on. |
 
 ---
 
@@ -159,7 +159,7 @@ Limits to know:
 - **Why it's one file:** the backend and the training script should label the same way, so neither should hard-code the rule.
 - **Who reads it:**
   - `catalog.service.ts` loads it at startup and fails if a list is malformed.
-  - `space_debris_categorizer.py` reads it for training labels.
+  - `ml/app/training.py` reads it for training labels. The ML service deploys with `ml/` as its root, so it needs a copy of `shared/` before Admin-page training runs on Heroku (plan.md §9, step 9).
   - `profile_catalog.py` still hard-codes its own version.
 - **Changing it:** edit the file, then run `npm run seed -- --force` to relabel every object.
 
@@ -185,7 +185,7 @@ Histograms, box plots and a scatter plot of the SATCAT snapshot, made for the De
 |---|---|---|
 | `objects`, `snapshots` collections | Shared MongoDB Atlas database | Built from the files above by the seed (Nov 15: 71,231 objects, 19,491 with positions). Pulls update them later. |
 | `categorizations` collection | Mongo, planned | Runs from the Categorize dialog (plan.md §3) |
-| Trained models + reports | v1 committed in `ml/models/` (not trained yet); later versions in Mongo `trainingRuns` / `modelFiles` | v1 is the fallback, trained from the terminal. Later versions are trained from the Admin page, always on the Nov 3 snapshot (plan.md §4, "Training design"). |
+| Trained models + reports | v1 committed in `ml/models/` (trained Nov 29); later versions in Mongo `trainingRuns` / `modelFiles` | v1 is the fallback, trained from the terminal. Later versions are trained from the Admin page, always on the Nov 3 snapshot (plan.md §4, "Training design"). |
 | Live pull downloads | Nowhere | A pull parses CelesTrak's files straight into Mongo. Raw files aren't kept. |
 
 ## Replacing a snapshot

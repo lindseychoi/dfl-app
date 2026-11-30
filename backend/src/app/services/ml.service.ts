@@ -56,6 +56,30 @@ const mlErrorMessage = (data: unknown): string => {
   return 'Invalid request to ML service';
 };
 
-export const health = () => callMl<{ status: string; timestamp: string }>('/health');
+/** The four model inputs, in the catalog's units (km, km, degrees, minutes). */
+export interface OrbitValues {
+  perigee: number;
+  apogee: number;
+  inclination: number;
+  period: number;
+}
 
-export const predict = (features: number[]) => callMl<{ prediction: number }>('/predict', { features });
+export interface Verdict {
+  isTrash: boolean;
+  /** Share of the forest's votes for the answer given, 0.5 to 1. Not calibrated. */
+  confidence: number;
+}
+
+export const health = () =>
+  callMl<{ status: string; timestamp: string; modelVersion: string | null }>('/health');
+
+export const predict = (orbit: OrbitValues) => callMl<Verdict & { modelVersion: string }>('/predict', orbit);
+
+/** Up to 2,000 objects per call (ml/app/schemas.py). The version comes back so the caller stores the one that scored. */
+export const predictBatch = (items: (OrbitValues & { noradId: number })[]) =>
+  callMl<{ modelVersion: string; predictions: (Verdict & { noradId: number })[] }>('/predict/batch', items);
+
+export const modelInfo = () => callMl<{ modelVersion: string | null }>('/model/info');
+
+/** The loaded model's report.json (plan.md §4). Its shape is owned by ml/app/training.py. */
+export const modelReport = () => callMl<Record<string, unknown>>('/model/report');

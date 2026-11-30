@@ -8,10 +8,10 @@ What's in it so far:
 
 - JWT login with bcrypt password hashing, and `admin` and `user` roles
 - The CelesTrak catalog (71,231 objects) in MongoDB, each labeled trash, not trash or unknown by the rule in `shared/trash-definition.json`, and served to the frontend through `/objects` and `/summary`
-- A seed script that creates the admin login and loads the frozen catalog snapshot
+- A seed script that creates the admin login, loads the frozen catalog snapshot, and scores it with the model
 - An Angular app with a dark theme: login page, sidebar, route guards, an interceptor that adds the token and logs out on a 401, and the Overview, Categorize (the globe, plus its Categorize dialog), Data and Findings pages (most still placeholders)
 - A Cesium globe that plots objects from their CelesTrak orbital elements, with positions computed in a web worker. It has no data until the first catalog pull.
-- A Python ML service with a `/predict` endpoint, wired all the way through to the Categorize dialog. The model is a placeholder until training.
+- A Python ML service with the trained random forest (v1, committed in `ml/models/`): `/predict` for the Categorize dialog, `/predict/batch` for scoring the catalog, and `/model/info` and `/model/report`
 - CI (GitHub Actions) for all three parts, and a Heroku build script
 
 ## How I set it up
@@ -55,20 +55,20 @@ backend/             Express API
   src/app/services/    Business rules (ml.service.ts calls the Python service, catalog.service.ts loads the catalog)
   src/app/models/      Mongoose schemas
   src/middleware/      Login checks and error handling
-  src/scripts/         Seed script
+  src/scripts/         Seed and scoring scripts
 shared/              The trash rule (trash-definition.json), read by the backend and training
 ml/                  Python ML service (Flask)
   app/__init__.py      create_app(): builds the app and registers blueprints
   app/routers/         Blueprints: URL to service mapping
-  app/services/        Model logic (replace the placeholder here)
+  app/services/        The model in memory and its predictions
+  app/training.py      Training (rows, labels, split by launch, report.json)
   app/schemas.py       Request and response shapes (Pydantic)
   app/security.py      Shared API key check
   app/errors.py        Turns every error into JSON
-  models/              Trained model files
+  models/              The committed v1 model and its report.json (the fallback)
   data/                Frozen CelesTrak catalog and globe positions (sources and contents: ml/data/README.md)
-  scripts/             Data profiling
+  scripts/             Training (train.py) and data profiling
   tests/               pytest tests
-space_debris_categorizer.py   Training script (not wired into ml/app yet)
 plan.md              Design decisions and the build checklist
 .github/workflows/   CI pipeline
 ```
@@ -78,8 +78,8 @@ plan.md              Design decisions and the build checklist
 | I want to… | Go to |
 |---|---|
 | Add a backend resource | "Adding a resource" below |
-| Swap in the real model | "Adding a model" below |
-| Change the trash rule | `shared/trash-definition.json`, then re-seed with `--force` to relabel and retrain with `space_debris_categorizer.py`, which reads the same file. `ml/scripts/profile_catalog.py` still hard-codes the rule. |
+| Retrain the model | "The model" below |
+| Change the trash rule | `shared/trash-definition.json`, then re-seed with `--force` to relabel, retrain with `ml/scripts/train.py` (it reads the same file), and run `make score`. `ml/scripts/profile_catalog.py` still hard-codes the rule. |
 | Change colors or fonts | `frontend/src/styles/_tokens.scss`, plus the hex copies at the top of `globe.ts` |
 | Change what the globe plots | `globe.ts` (`isTrash`, `restyle`) and `orbit.worker.ts` |
 | Change auth rules | `backend/src/middleware/auth.ts` and `frontend/src/app/guards/` |
@@ -89,12 +89,13 @@ plan.md              Design decisions and the build checklist
 
 - **Login:** the Login page → `AuthService.login()` → `POST /auth/login` → bcrypt check and a signed JWT → token, role and email saved in signals and `localStorage` → Overview.
 - **Any logged-in call:** `authInterceptor` adds the token → the `authenticate` middleware checks it → the route. A 401 anywhere except `/auth` logs the user out.
-- **Categorize:** `CategorizeDialog.submit()` → `POST /ml/predict` → `ml.controller` checks the shape → `ml.service` calls Flask with the API key → `predict()` → the result comes back the same way.
+- **Categorize:** `CategorizeDialog.submit()` → `POST /ml/predict` → `ml.controller` checks the four fields → `ml.service` calls Flask with the API key → the forest's verdict and confidence come back the same way.
+- **Scoring:** `make score` (and the end of `make seed`) → `scoring.service.ts` finds in-orbit objects the loaded model hasn't scored → `POST /predict/batch`, 1,000 at a time → `prediction` and `disagrees` written onto each object → the list cache is cleared.
 - **Globe:** `CatalogService.orbits()` → one point per object → the elements go to `orbit.worker.ts`, which sends back positions every 5 seconds → `restyle()` applies the layer toggles, Kessler mode and colors.
 
 ### Before you change code
 
-- **Feature order is a contract.** The Categorize dialog sends `[perigee, apogee, inclination, period]`, the same order as `FEATURES` in `space_debris_categorizer.py`.
+- **The model takes named fields.** Everything sends `{ perigee, apogee, inclination, period }`; `ml/app/schemas.py` turns them into the training columns, so order doesn't matter.
 - **`shared/` and `ml/data/` must ship next to `backend/`.** The backend finds the trash rule and the seed finds the catalog CSV by paths relative to the compiled files.
 - **`backend/src/main.ts` starts the server when it's imported,** so tests can't import `app` from it as it is.
 
@@ -145,7 +146,9 @@ To load the catalog and positions over existing data, run `npm run seed -- --for
 | `make ml` | Run only the ML service, in Flask debug mode (reloads on change) |
 | `make build` | Build the backend and frontend |
 | `make test` | Run all three test suites |
-| `make seed` | Create or update the admin login, then load the catalog snapshot into Mongo (skipped if it's already there) |
+| `make seed` | Create or update the admin login, load the catalog snapshot into Mongo (skipped if it's already there), then score it if the ML service is running |
+| `make train` | Train the model with the default settings into `ml/models/` (the committed v1). Pass settings with `ml/scripts/train.py --help`. |
+| `make score` | Score the catalog with the model the ML service has loaded (needs `make ml` running) |
 
 ## API
 
@@ -157,7 +160,8 @@ All routes are under `/api/v1`.
 | POST | `/auth/login` | Public |
 | GET | `/auth/me` | Logged in |
 | GET | `/ml/health` | Logged in (checks the ML service) |
-| POST | `/ml/predict` | Logged in; body `{ "features": [1, 2.5, -3] }` |
+| POST | `/ml/predict` | Logged in; body `{ perigee, apogee, inclination, period }` → `{ isTrash, confidence, modelVersion }` |
+| GET | `/report` | Logged in; the loaded model's `report.json` (Findings) |
 | GET | `/objects` | Logged in; in-orbit catalog objects for the Data grid (`?all=true` adds decayed). gzip + ETag. |
 | GET | `/objects/orbits` | Logged in; objects with CelesTrak GP elements for the Globe (empty until the first pull) |
 | GET | `/objects/:noradId` | Logged in; everything stored for one object |
@@ -186,12 +190,17 @@ Frontend:
 4. Add the route in `app.routes.ts` with `canActivate: [authGuard]` (plus `adminGuard` if admin-only)
 5. Add a link in the sidenav in `app.html`
 
-## Adding a model
+## The model
 
-1. Add your libraries (e.g. `scikit-learn`, `pandas`, `joblib`) to `ml/requirements.txt`, then run `make install`.
-2. Save the trained model in `ml/models/` (e.g. `model.joblib`).
-3. Replace the placeholder in `ml/app/services/predict.py`: load the model once at import time, and call it in `predict()`. The comment in that file shows how.
-4. If the inputs or outputs change shape, update `ml/app/schemas.py`, the checks in `backend/src/app/controllers/ml.controller.ts`, and `frontend/src/app/models/ml.model.ts`.
+A random forest on the four orbital values, trained by `ml/app/training.py` on the frozen Nov 3 snapshot: in-orbit objects with all four values, labels from `shared/trash-definition.json`, and a test set split by launch. The design is in `plan.md` §4.
+
+1. **Train:** `make train` (or `python scripts/train.py` from `ml/`, with `--starlink`, `--blank-status`, `--trees` and `--test-share`). It writes `ml/models/model.joblib` (compressed, ~5.5 MB) and `report.json`, and prints the scores.
+2. **Load:** the ML service loads `ml/models/model.joblib` at startup, so restart `make ml` after training.
+3. **Score:** `make score` writes the new predictions onto the catalog. Only objects the loaded model hasn't scored are sent.
+
+The committed `ml/models/` files are v1, the fallback the service always starts with. Training from the Admin page (plan.md §9, step 9) will add newer versions in Mongo.
+
+If the inputs or outputs change shape, update `ml/app/schemas.py`, the checks in `backend/src/app/controllers/ml.controller.ts`, and `frontend/src/app/models/ml.model.ts`.
 
 For a second endpoint, add a blueprint in `ml/app/routers/` (copy `predict.py`, including the `bp.before_request(require_api_key)` line), register it in `create_app()` in `ml/app/__init__.py`, and add a matching function in `backend/src/app/services/ml.service.ts`.
 
@@ -201,7 +210,7 @@ For a second endpoint, add a blueprint in `ml/app/routers/` (copy `predict.py`, 
 make test
 ```
 
-The frontend has two unit tests and the ML service has six (health, predict, input validation, the API key check, and JSON errors for bad JSON and unknown routes). The backend has 41 Jest tests for catalog parsing (`backend/src/app/services/catalog.service.spec.ts`): every trash-label case, in-orbit rules, typed values, refusing bad files, orbit regimes, and the plan's counts from the frozen snapshot. Backend specs sit next to the code as `*.spec.ts` and are left out of the build by `backend/tsconfig.build.json`.
+The frontend has two unit tests. The ML service has 26 pytest tests: the routes (health, predict, batch, model info and report, input validation, no model loaded, the API key check, JSON errors) against a small model trained on the real snapshot, plus training itself (every label case, settings checks, the plan's row counts, and the report's contents). The backend has Jest tests for catalog parsing (`backend/src/app/services/catalog.service.spec.ts`: every trash-label case, in-orbit rules, typed values, refusing bad files, orbit regimes, and the plan's counts from the frozen snapshot), the approximate positions for unknowns, and the scoring rules. Backend specs sit next to the code as `*.spec.ts` and are left out of the build by `backend/tsconfig.build.json`.
 
 ## CI/CD and deployment
 
@@ -225,7 +234,7 @@ node backend/dist/scripts/seed.js
 
 Remove those two variables afterward.
 
-The ML service deploys separately, as its own Python web service with `ml/` as its root directory. `ml/Procfile` has the start command (`gunicorn "app:create_app()" --bind 0.0.0.0:$PORT`). Gunicorn only runs on Linux/macOS, which is why local development on Windows uses `make ml` (`flask run`) instead. Set `ML_API_KEY` there to the same value as on the API. Since the service is reachable on its own URL, the key is what keeps anyone but the API from calling it, so don't leave it empty in production.
+The ML service deploys separately, as its own Python web service with `ml/` as its root directory. `ml/Procfile` has the start command (`gunicorn "app:create_app()" --bind 0.0.0.0:$PORT`). Gunicorn only runs on Linux/macOS, which is why local development on Windows uses `make ml` (`flask run`) instead. It loads the committed v1 model at startup, so it can answer as soon as it's up. Set `ML_API_KEY` there to the same value as on the API. Since the service is reachable on its own URL, the key is what keeps anyone but the API from calling it, so don't leave it empty in production.
 
 ## License
 

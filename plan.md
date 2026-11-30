@@ -6,8 +6,8 @@ A web app that categorizes objects in Earth orbit as **TRASH** or **NOT TRASH** 
 
 | | |
 |---|---|
-| **Done** | Phase 0 styled skeleton · data profiled · training snapshot frozen in the repo · step 2a: seed, `/objects*`, `/summary`, backend tests, shared database seeded · frozen GP elements, so the globe has positions |
-| **Next** | Backend (Forrest): step 2b, the live pull. Model: step 7, v1 and the Flask side, then wiring predictions in (step 8). |
+| **Done** | Phase 0 styled skeleton · data profiled and documented (`ml/data/README.md`) · step 2a: seed, `/objects*`, `/summary`, backend tests, shared database seeded with positions · Data page (grid, search, filter chips) · Overview tiles · Categorize page: globe, layers, Kessler mode, Categorize dialog (step 6) · step 7: model v1 trained (0.959 balanced accuracy split by launch) and served by Flask, scoring job, real verdicts in the Categorize dialog · training design: Admin page with a v1 fallback (§4) |
+| **Next** | Backend (Forrest): step 2b, the live pull. Model: run the scoring on the shared database (step 7), then the rest of step 8 (Findings, Overview's accuracy tile, `categorizations`). |
 | **Waiting on** | Nothing for the frontend |
 | **Later, as a team** | Confirm v1's default settings (§4, "For the team training session"); training from the Admin page (step 9) |
 
@@ -197,13 +197,13 @@ Training uses in-orbit objects only: not decayed, orbit center Earth, with all 4
 - Largest launch group: Fengyun-1C (`1999-025`) with **2,316** debris pieces; Cosmos 2251 (`1993-036`) has 611. The train/test split must be grouped by launch.
 - In-orbit rows are 3.3 MB as CSV, so loading the grid in the browser is fine.
 
-### Fixes to `space_debris_categorizer.py` (1–5 done Nov 26)
+### Fixes to the training script (1–6 done; Nov 26, moved into `ml/app/training.py` Nov 29)
 1. **Labels:** it mapped rocket bodies (and dead payloads) to not trash. It now reads the rule from `shared/trash-definition.json`, the same rule as `labelFor` in the backend. Unknowns are left out of training and predicted afterwards.
 2. **Rows:** it trained on every catalog row, including ~34k decayed objects. It now uses only in-orbit objects (no decay date, orbit center `EA`) with all four orbital values, the same rows the app scores. The imputer is gone, since nothing is missing.
 3. **The train/test split leaked:** `GroupShuffleSplit` only ran when NORAD IDs repeat, which they never do, so it fell back to a random split. It now splits **by launch** (`OBJECT_ID` without the piece letter) and also reports the random split for comparison.
 4. **Never use names or IDs as features.** Debris names contain "DEB". (Only the four orbital values are used.)
 5. **Writes `report.json`** next to the model (default `ml/models/model.joblib`), in the shape below plus a `counts` block. `mostConfidentTrash` lists the unknowns the model is surest are trash.
-6. Replace the placeholder in `ml/app/services/predict.py` with the real model. (`pandas`, `scikit-learn` and `joblib` are already in `ml/requirements.txt`.)
+6. Load the real model in `ml/app/services/predict.py` instead of the placeholder (Nov 29).
 
 ### `report.json` (drives the Findings page; no hard-coded numbers in the UI)
 ```json
@@ -235,7 +235,7 @@ Training happens **from the Admin page**, with a committed **v1 model as the fal
 - **Training data is always the frozen Nov 3 snapshot** (`ml/data/satcat-2026-11-03.csv`). Runs differ only in their settings, so their scores can be compared directly. Live pulls refresh what the app *shows* and what gets *scored*, never what the model trains on.
 - **Flask trains and Express stores.** Flask still never gets database credentials. It hands the finished model file and its report to Express, and Express writes them to Mongo. The dataset never moves: the CSV ships with the ML service.
 - **Deployment is Heroku.** Its two limits shape everything below: requests die after **30 seconds**, and files written at runtime are **deleted** on every restart (at least daily).
-- **One training function.** The training code moves from `space_debris_categorizer.py` into the ML service (`ml/app/training.py`). The Admin page and a command-line script (`ml/scripts/train.py`) both call it, so a run from the UI and one from the terminal give identical results for the same settings. `shared/trash-definition.json` has to ship with the ML service too.
+- **One training function.** The training code lives in the ML service (`ml/app/training.py`, moved from the old root script on Nov 29). The Admin page and a command-line script (`ml/scripts/train.py`) both call it, so a run from the UI and one from the terminal give identical results for the same settings. `shared/trash-definition.json` has to ship with the ML service too: it deploys with `ml/` as its root, so it doesn't have `shared/` yet. Serving predictions doesn't read the rule; only training does.
 
 **The v1 fallback**
 - `ml/models/model.joblib` + `report.json` are trained from the terminal with the default settings and **committed** (about 5.5 MB compressed).
@@ -298,7 +298,7 @@ Admin page → POST /admin/models/:version/promote
 - [ ] **Starlink dominance:** now a training setting. Confirm v1's default (train on it, and always report the score without it).
 - [ ] **Blank-status payloads:** now a training setting. Confirm v1's default (unknown, not trained on).
 - [x] **Training approach:** train from the Admin page, with a committed v1 fallback (Nov 26, "Training design" above).
-- [ ] **"What pushed the verdict":** real per-prediction explanations (SHAP or tree contributions), or drop that panel?
+- [x] **"What pushed the verdict":** dropped (Nov 29). The Categorize dialog shows the verdict, confidence and catalog comparison only.
 
 ---
 
@@ -314,7 +314,7 @@ Admin page → POST /admin/models/:version/promote
 | GET | `/objects/scatter` | Compact altitude / inclination / label for all in-orbit objects (chart) |
 | GET | `/summary` | Overview tiles: counts calculated in Mongo, trash share by orbit type, latest snapshot date |
 | GET | `/report` | The live model's `report.json` (Findings, Overview) |
-| POST | `/ml/predict` | Existing route. Change the body from `features[]` to `{ perigee, apogee, inclination, period }` |
+| POST | `/ml/predict` | Body `{ perigee, apogee, inclination, period }` → `{ isTrash, confidence, modelVersion }` (named fields since Nov 29) |
 | GET | `/ml/health` | Existing route. Powers "Model: online" |
 | POST | `/admin/catalog/pull` | Admin only. Starts a pull, returns 202 + snapshot ID |
 | GET | `/admin/catalog/pulls/:id` | Admin only. Pull progress and counts |
@@ -364,9 +364,9 @@ Returns an array with one entry per object that has GP data:
 | Method | Route | Notes |
 |---|---|---|
 | POST | `/predict` | Named fields `{ perigee, apogee, inclination, period }` → `{ isTrash, confidence, modelVersion }` |
-| POST | `/predict/batch` | `[{ noradId, perigee, apogee, inclination, period }, …]` (~1,000 per call) → `[{ noradId, isTrash, confidence }, …]` |
-| GET | `/model/info` | `{ modelVersion }` of the model in memory |
-| GET | `/model/report` | The committed v1's `report.json`, so Express can record v1 |
+| POST | `/predict/batch` | `[{ noradId, perigee, apogee, inclination, period }, …]` (~1,000 per call, 2,000 max) → `{ modelVersion, predictions: [{ noradId, isTrash, confidence }, …] }`. The version comes back so Express stores the one that actually scored. |
+| GET | `/model/info` | `{ modelVersion }` of the model in memory (`null` if none). `/health` includes it too. |
+| GET | `/model/report` | The loaded model's `report.json`; for now `GET /report` passes it through, so Express can also record v1 from it later |
 | PUT | `/model` | A model file from Express's `modelFiles` (the live one); Flask loads it |
 | POST | `/train` | `{ runId, settings }` → 202; trains in a background thread |
 | GET | `/train/:runId` | `{ stage, error? }` |
@@ -503,7 +503,7 @@ Active item: cyan gradient background + 2px cyan left bar. The Data badge shows 
 │                                 └────────────────────────────────┘ │
 ```
 - States: idle → categorizing (radar sweep) → result. The panel border glows in the verdict color.
-- "What pushed the verdict" needs real per-prediction explanations; the bars in the mockup are illustrative only.
+- "What pushed the verdict" was dropped (Nov 29): it needed real per-prediction explanations, and the bars in the mockup were illustrative only.
 
 **Data**
 ```
@@ -573,7 +573,7 @@ Every number on this page comes from `report.json`.
 |---|---|---|
 | A | The verdict carries the joke; everything else is serious | Planned |
 | B | Witty copy only in edge cases (404 "Lost in orbit", empty "Nothing up there", offline "Ground control isn't answering") | Open |
-| C | "Most confidently trash" list in Findings | Planned |
+| C | "Most confidently trash" list in Findings | Done (Nov 29) |
 | D | "Kessler mode" globe toggle (show only trash) | Planned |
 | E | Small easter egg (loading messages, e.g. "taking out the trash") | Open |
 
@@ -626,7 +626,7 @@ Built lean: shared CSS classes instead of small components, one file per page, a
 
 **4. Overview page**
 - [x] Tiles from `/summary`: in orbit, trash share, unknown; each links to its Data filter. Balanced accuracy waits for the model.
-- [ ] Trash share by orbit bars (the data is already in `/summary`)
+- [x] Trash share by orbit bars (Nov 29)
 - [ ] "N new since model v1" line, Recent categorizations (need the model)
 
 **5. Categorize page (the globe)**
@@ -652,15 +652,23 @@ Built lean: shared CSS classes instead of small components, one file per page, a
 **7. Model v1 and Flask** (design in §4, "Training design")
 - [x] Apply the script fixes in §4; compare random vs. grouped split, baseline, per-kind recall (Nov 26)
 - [x] Write `report.json` (Nov 26)
-- [ ] Move the training code into `ml/app/training.py` with the settings from §4 (Starlink, blank-status payloads, trees, test share) and the no-Starlink score; `ml/scripts/train.py` as the command line; ship `shared/trash-definition.json` with the ML service
+- [x] Move the training code into `ml/app/training.py` with the settings from §4 (Starlink, blank-status payloads, trees, test share) and the no-Starlink score; `ml/scripts/train.py` / `make train` as the command line (Nov 29)
 - [ ] Confirm v1's defaults with the team (§4, "For the team training session")
-- [ ] Train v1 from the terminal and commit `ml/models/model.joblib` (compressed) + `report.json`: the fallback
-- [ ] Flask: load v1 at startup; named-field `/predict`, `/predict/batch`, `/model/info`, `/model/report`
-- [ ] Express: scoring job (§3), run after the seed and after each promote; `GET /report`
+- [x] Train v1 from the terminal into `ml/models/model.joblib` (compressed, 5.4 MB) + `report.json`: the fallback (Nov 29, default settings; retrain if the team changes them)
+- [x] Flask: load v1 at startup; named-field `/predict`, `/predict/batch`, `/model/info`, `/model/report` (Nov 29)
+- [x] Express: named-field `/ml/predict`, `GET /report`, and the scoring job (`scoring.service.ts`, `make score`, the last step of the seed) (Nov 29)
+- [ ] Run the scoring on the shared database (fills the Data page's model columns and the globe colors for everyone)
+- [x] Categorize dialog: real verdict, confidence, and catalog vs. model for a picked object (Nov 29; the first part of step 8)
 
-**8. Wire predictions in:** verdicts in the Categorize dialog (plus the `categorizations` collection), prediction columns on Data, Findings and Overview from `GET /report`, globe colors by prediction
+**8. Wire predictions in**
+- [x] Verdicts in the Categorize dialog (Nov 29)
+- [x] Findings from `GET /report` (Nov 29): tiles (balanced accuracy vs. baseline, trash and not-trash recall, random split, without Starlink), confusion matrix, feature importance, recall by kind, most confidently trash, the unknowns, method, limitations. The headline sentence is written from the numbers.
+- [x] Overview: balanced-accuracy tile from `GET /report` (links to Findings); trash share by orbit bars from `/summary` (Nov 29)
+- [ ] `categorizations` collection (whole team, decided Nov 29) and Overview's "Recent categorizations"
+- [ ] Prediction columns on Data and globe colors by prediction: already built, they appear after the scoring run (step 7)
 
 **9. Training from the Admin page** (design in §4, "Training design")
+- [ ] Ship `shared/trash-definition.json` with the ML service (it deploys with `ml/` as its root)
 - [ ] Mongo: `trainingRuns` and `modelFiles` (§3); record v1 from `/model/report`
 - [ ] Flask: `POST /train` (background thread, stages), `GET /train/:runId`, `GET /train/:runId/result`, `PUT /model`; gunicorn `--workers 1`
 - [ ] Express: `/admin/models/*` routes, the 2-second poll, failing stale runs, finalize on read, one run at a time
@@ -678,7 +686,7 @@ Built lean: shared CSS classes instead of small components, one file per page, a
 - [ ] Training items: §4, "For the team training session"
 - [ ] Quirky touches B and E: yes or no?
 - [x] Deploy target: Heroku (Nov 26)
-- [ ] "Recent categorizations": per user or for the whole team?
+- [x] "Recent categorizations": the whole team (Nov 29)
 - [ ] Should a live pull reject the whole SATCAT file over one bad row? Right for the seed, but for a pull it means one malformed row from CelesTrak blocks every update.
 - [ ] Should `resources/` (course report, course overview PDF, deliverable drafts) be in the repo? It's tracked and not in `.gitignore`.
 

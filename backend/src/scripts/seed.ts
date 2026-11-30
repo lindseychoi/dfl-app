@@ -6,6 +6,8 @@
  *    `objects` already has data, so a re-run can't roll a newer pull back to this file.
  * 3. Globe positions: the frozen GP elements onto each object's `orbit`. Skipped when any object
  *    already has an orbit, for the same reason.
+ * 4. Predictions: scores whatever the loaded model hasn't scored yet (score.ts). Skipped with a warning
+ *    when the ML service isn't running; run `npm run score` later.
  *
  * Run from backend/:  npm run seed               (or `make seed` from the repo root)
  *                     npm run seed -- --force    load the catalog and orbits even if they're already there
@@ -19,6 +21,7 @@ import { SpaceObject } from '../app/models/space-object.model';
 import { User } from '../app/models/user.model';
 import { SALT_ROUNDS } from '../app/services/auth.service';
 import { applyOrbits, importSatcat, isOrbitGroup, OrbitEntry, parseGp, recordSnapshot } from '../app/services/catalog.service';
+import { runScoring } from './run-scoring';
 
 dotenv.config();
 
@@ -133,6 +136,11 @@ const seed = async () => {
   const force = process.argv.includes('--force');
   await seedCatalog(force);
   await seedOrbits(force);
+  try {
+    await runScoring();
+  } catch (err) {
+    console.log(`Skipped scoring (${(err as Error).message}). Start the ML service and run "npm run score".`);
+  }
 };
 
 seed()

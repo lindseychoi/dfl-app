@@ -19,7 +19,7 @@ One critical limitation: this is a categorization model, not a debris-detection 
 
 ## Your Python script is ready
 
-space_debris_categorizer.py
+ml/app/training.py (run with ml/scripts/train.py)
 
 Python · Random Forest · SATCAT binary categorization
 
@@ -50,7 +50,7 @@ The script recognizes common object-type labels and excludes unknown categorizat
 Save the CSV as `satcat.csv` in the same folder as the Python script.
 
 ```
-python space_debris_categorizer.py train --csv satcat.csv
+cd ml && python scripts/train.py
 ```
 
 You'll receive a categorization report, confusion matrix, baseline comparison, and saved model file.
@@ -60,7 +60,7 @@ You'll receive a categorization report, confusion matrix, baseline comparison, a
 For example, enter these hypothetical orbital measurements:
 
 ```
-python space_debris_categorizer.py predict --perigee 500 --apogee 520 --inclination 98 --period 95
+Predictions come from the ML service: POST /predict { perigee: 500, apogee: 520, inclination: 98, period: 95 }
 ```
 
 The model will return a YES/NO prediction and an estimated probability. These are illustrative inputs, not a verified satellite.

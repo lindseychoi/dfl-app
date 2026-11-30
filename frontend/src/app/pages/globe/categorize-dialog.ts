@@ -4,6 +4,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
 import { MAT_DIALOG_DATA, MatDialogModule } from '@angular/material/dialog';
 import { CatalogRow, Label } from '../../models/catalog.model';
+import { Verdict } from '../../models/ml.model';
 import { CatalogService } from '../../services/catalog.service';
 import { MlService } from '../../services/ml.service';
 
@@ -107,12 +108,16 @@ const labelText = (label: Label) => (label === null ? 'Unknown' : label === 'tra
           <div class="placeholder">
             {{ mode() === 'catalog' && !picked() ? 'Pick a catalog object, or enter an orbit.' : 'Press Categorize.' }}
           </div>
-        } @else {
-          <div class="result">
-            <span class="output">{{ prediction() }}</span>
-            <span class="dim">
-              Raw output from the placeholder model. TRASH / NOT TRASH appears once the trained model is connected.
-            </span>
+        } @else if (prediction(); as verdict) {
+          <div class="result" [class.trash]="verdict.isTrash">
+            <span class="output">{{ verdict.isTrash ? 'TRASH' : 'NOT TRASH' }}</span>
+            <span class="confidence">{{ (verdict.confidence * 100).toFixed(0) }}% of the model's trees agree</span>
+            @if (picked()?.label; as label) {
+              <span class="agreement" [class.disagrees]="(label === 'trash') !== verdict.isTrash">
+                {{ (label === 'trash') === verdict.isTrash ? 'Matches the catalog' : 'The catalog says ' + labelText(label).toLowerCase() }}
+              </span>
+            }
+            <span class="dim">Model {{ verdict.modelVersion }} · from the orbit alone · confidence isn't calibrated</span>
           </div>
         }
       </section>
@@ -247,6 +252,20 @@ const labelText = (label: Label) => (label === null ? 'Unknown' : label === 'tra
     }
     .output {
       font: 700 48px var(--mono);
+      color: var(--ok);
+    }
+    .result.trash .output {
+      color: var(--trash);
+    }
+    .confidence {
+      color: var(--text-muted);
+    }
+    .agreement {
+      color: var(--ok);
+      font-size: 14px;
+    }
+    .agreement.disagrees {
+      color: var(--trash-text);
     }
   `,
 })
@@ -274,7 +293,7 @@ export class CategorizeDialog {
   protected readonly query = signal('');
   /** The catalog object whose orbit is in the form. Cleared when someone edits a value by hand. */
   protected readonly picked = signal<CatalogRow | null>(null);
-  protected readonly prediction = signal<number | null>(null);
+  protected readonly prediction = signal<Verdict | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly loading = signal(false);
 
@@ -356,9 +375,9 @@ export class CategorizeDialog {
     const { perigee, apogee, inclination, period } = this.form.getRawValue();
     this.loading.set(true);
     this.error.set(null);
-    this.ml.predict([perigee, apogee, inclination, period]).subscribe({
-      next: ({ prediction }) => {
-        this.prediction.set(prediction);
+    this.ml.predict({ perigee, apogee, inclination, period }).subscribe({
+      next: (verdict) => {
+        this.prediction.set(verdict);
         this.loading.set(false);
       },
       error: (error: HttpErrorResponse) => {

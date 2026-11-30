@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install dev backend frontend ml build test seed
+.PHONY: help install dev backend frontend ml build test seed train score
 
 # The ML service runs from a virtual environment in ml/.venv. Windows puts its python in Scripts/, everything else in bin/.
 ifeq ($(OS),Windows_NT)
@@ -20,6 +20,8 @@ help:
 	@echo   make build     Build backend and frontend
 	@echo   make test      Run backend, frontend, and ML tests
 	@echo   make seed      Create or update the admin user and seed data
+	@echo   make train     Train the model into ml/models/ with the default settings
+	@echo   make score     Score the catalog with the model the ML service has loaded
 
 install:
 	npm --prefix backend install
@@ -50,3 +52,9 @@ test:
 
 seed:
 	npm --prefix backend run seed
+
+train:
+	cd ml && $(abspath $(VENV_PY)) scripts/train.py
+
+score:
+	npm --prefix backend run score

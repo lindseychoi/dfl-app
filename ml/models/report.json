@@ -1,0 +1,122 @@
+{
+  "modelVersion": "v1",
+  "trainedAt": "2026-11-30T00:09:04+00:00",
+  "snapshot": {
+    "source": "CelesTrak SATCAT",
+    "file": "satcat-2026-11-03.csv",
+    "rows": 71231
+  },
+  "definition": "Debris, rocket bodies and nonoperational payloads",
+  "features": [
+    "PERIGEE",
+    "APOGEE",
+    "INCLINATION",
+    "PERIOD"
+  ],
+  "settings": {
+    "starlink": "include",
+    "blank_status": "unknown",
+    "trees": 200,
+    "test_share": 0.2
+  },
+  "split": "80%/20% grouped by launch",
+  "counts": {
+    "rows": 71231,
+    "inOrbit": 35141,
+    "withOrbitalValues": 34797,
+    "starlinkNotTrash": 11182,
+    "labeled": 33345,
+    "trash": 16051,
+    "notTrash": 17294,
+    "unknown": 1452,
+    "train": 26975,
+    "test": 6370,
+    "testLaunches": 752
+  },
+  "metrics": {
+    "balancedAccuracy": 0.9586,
+    "baselineBalancedAccuracy": 0.5,
+    "randomSplitBalancedAccuracy": 0.9669,
+    "noStarlinkBalancedAccuracy": 0.9153,
+    "trashRecall": 0.9663,
+    "notTrashRecall": 0.951,
+    "trashPrecision": 0.9579,
+    "confusionMatrix": [
+      [
+        2814,
+        145
+      ],
+      [
+        115,
+        3296
+      ]
+    ],
+    "recallByKind": {
+      "deadPayload": 0.8617,
+      "debris": 0.9791,
+      "rocketBody": 0.964
+    }
+  },
+  "featureImportances": {
+    "APOGEE": 0.4308,
+    "PERIOD": 0.264,
+    "PERIGEE": 0.1735,
+    "INCLINATION": 0.1316
+  },
+  "unknowns": {
+    "count": 1452,
+    "predictedTrash": 1373
+  },
+  "mostConfidentTrash": [
+    {
+      "noradId": 5,
+      "name": "VANGUARD 1",
+      "confidence": 1.0
+    },
+    {
+      "noradId": 11,
+      "name": "VANGUARD 2",
+      "confidence": 1.0
+    },
+    {
+      "noradId": 20,
+      "name": "VANGUARD 3",
+      "confidence": 1.0
+    },
+    {
+      "noradId": 45,
+      "name": "TRANSIT 2A",
+      "confidence": 1.0
+    },
+    {
+      "noradId": 116,
+      "name": "TRANSIT 4A",
+      "confidence": 1.0
+    },
+    {
+      "noradId": 117,
+      "name": "SOLRAD 3 & INJUN 1",
+      "confidence": 1.0
+    },
+    {
+      "noradId": 163,
+      "name": "MIDAS 3",
+      "confidence": 1.0
+    },
+    {
+      "noradId": 192,
+      "name": "MIDAS 4",
+      "confidence": 1.0
+    },
+    {
+      "noradId": 271,
+      "name": "MIDAS 5 (STRONGBACK)",
+      "confidence": 1.0
+    },
+    {
+      "noradId": 574,
+      "name": "MIDAS 6 (FTV 1169)",
+      "confidence": 1.0
+    }
+  ]
+}

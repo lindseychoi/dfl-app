@@ -8,6 +8,7 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
     "seed": "ts-node-dev --transpile-only src/scripts/seed.ts",
+    "score": "ts-node-dev --transpile-only src/scripts/score.ts",
     "test": "jest"
   },
   "keywords": [],
