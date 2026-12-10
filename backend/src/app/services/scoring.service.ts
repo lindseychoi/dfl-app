@@ -86,15 +86,20 @@ export const scoreObjects = async (onProgress?: (done: number, total: number) =>
     { prediction: { $ne: null }, $or: [{ inOrbit: false }, { hasOrbitalValues: false }] },
     { $set: { prediction: null, disagrees: false } }
   );
-  await SpaceObject.updateMany({ prediction: { $ne: null } }, [
-    {
-      $set: {
-        disagrees: {
-          $and: [{ $ne: ['$label', null] }, { $ne: [{ $eq: ['$label', 'trash'] }, '$prediction.isTrash'] }],
+  // An update pipeline (an array), so it can read other fields; Mongoose 9 only accepts one with updatePipeline set
+  await SpaceObject.updateMany(
+    { prediction: { $ne: null } },
+    [
+      {
+        $set: {
+          disagrees: {
+            $and: [{ $ne: ['$label', null] }, { $ne: [{ $eq: ['$label', 'trash'] }, '$prediction.isTrash'] }],
+          },
         },
       },
-    },
-  ]);
+    ],
+    { updatePipeline: true }
+  );
 
   clearObjectCache();
   return { modelVersion, releaseId, scored, cleared };
