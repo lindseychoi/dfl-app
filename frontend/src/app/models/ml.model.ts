@@ -47,6 +47,51 @@ export interface SliceScores {
   support: { notTrash: number; trash: number };
 }
 
+/** The scores train.py records for every model on every evaluation (`METRICS` in training/train.py). Trash is the positive class. */
+export type ScoreName =
+  | 'balancedAccuracy'
+  | 'trashRecall'
+  | 'notTrashRecall'
+  | 'trashPrecision'
+  | 'rocAuc'
+  | 'prAuc'
+  | 'brierScore';
+
+/** A cross-validated score: its mean and standard deviation over the folds. null when no fold could compute it. */
+export interface FoldScore {
+  mean: number;
+  std: number;
+  folds?: number;
+}
+
+/** One model on one test set (train.py `scores()`). */
+export interface TestScores extends SliceScores {
+  rows: number;
+  rocAuc: number | null;
+  prAuc: number | null;
+  brierScore: number | null;
+  /** Rows are the catalog label, columns the prediction; not trash first, then trash */
+  confusionMatrix: [[number, number], [number, number]];
+  /** Every launch counts once (the mean of per-launch recalls); no precision */
+  launchWeighted?: {
+    balancedAccuracy: number | null;
+    trashRecall: number | null;
+    notTrashRecall: number | null;
+    launches: { notTrash: number; trash: number };
+  };
+}
+
+/** One entry of report.json's `comparison`: a model trained and scored the same way as the others. */
+export interface ModelResult {
+  label: string;
+  /** 5-fold cross-validation grouped by launch: how the models were compared */
+  groupedCv: Partial<Record<ScoreName, FoldScore | null>>;
+  /** The same on a random split: leaky, for comparison */
+  randomCv?: Partial<Record<ScoreName, FoldScore | null>>;
+  test?: TestScores;
+  correctByKind?: Record<string, { share: number; rows: number }>;
+}
+
 /** An object in the report's ranked lists (held-out test objects). */
 export interface RankedObject {
   noradId: number;
@@ -78,7 +123,16 @@ export interface ModelReport {
   };
   definition: string;
   features: string[];
-  model: { label: string; trees: number; params: { max_depth: number | null; min_samples_leaf: number } };
+  model: {
+    /** Its entry in `comparison` */
+    key?: string;
+    label: string;
+    trees: number;
+    params: { max_depth: number | null; min_samples_leaf: number };
+    /** Trash vote share at or above which the answer is trash */
+    threshold?: number;
+    classWeight?: string;
+  };
   split: string;
   splitDetails: { trainRows: number; testRows: number; trainLaunches: number; testLaunches: number };
   metrics: {
@@ -95,6 +149,8 @@ export interface ModelReport {
     trashRecall: number;
     notTrashRecall: number;
     trashPrecision: number;
+    rocAuc: number | null;
+    prAuc: number | null;
     support: { notTrash: number; trash: number };
     /** Rows are the catalog label, columns the prediction; not trash first, then trash */
     confusionMatrix: [[number, number], [number, number]];
@@ -103,7 +159,10 @@ export interface ModelReport {
     excludingStarlink: SliceScores;
     excludingFengyun1c: SliceScores;
   };
-  sensitivity: { launchYear: { trainedOn?: string; scoredOn?: string; skipped?: string } };
+  /** Trained only on older launches, scored on the newest year. Scores are missing when the check was skipped. */
+  sensitivity: {
+    launchYear: Partial<SliceScores> & { trainedOn?: string; scoredOn?: string; skipped?: string; rows?: number };
+  };
   /** Drop in balanced accuracy when each input is shuffled on the test set */
   permutationImportances: Record<string, { mean: number; std: number }>;
   unknowns: {
@@ -112,5 +171,5 @@ export interface ModelReport {
     byType: Record<string, { rows: number; predictedTrash: number }>;
   };
   mostConfidentMistakes: RankedObject[];
-  comparison: Record<string, { label: string; groupedCv: { balancedAccuracy: { mean: number; std: number } | null } }>;
+  comparison: Record<string, ModelResult>;
 }
