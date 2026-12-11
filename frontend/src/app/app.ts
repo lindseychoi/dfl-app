@@ -20,6 +20,7 @@ export class App {
     { path: '/categorize', label: 'Categorize', icon: 'radar' },
     { path: '/data', label: 'Data', icon: 'table_chart' },
     { path: '/findings', label: 'Findings', icon: 'insights' },
+    { path: '/glossary', label: 'Glossary', icon: 'menu_book' },
   ];
   protected readonly mlStatus = signal<'checking' | 'online' | 'offline'>('checking');
   protected readonly mlVersion = signal<string | null>(null);

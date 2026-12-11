@@ -280,11 +280,12 @@
 }
 
 /*
- * <nav class="jump-bar"><button class="chip">Section</button>…</nav>
- * Section links for a long page, on one line that scrolls sideways and sticks to the top of the window. It bleeds
- * into the page's side padding (app.scss: 40px, 16px on small screens) so its background spans the column.
+ * <div class="tab-bar" role="tablist"><button role="tab" class="chip" [class.active]="selected">Tab</button>…</div>
+ * Tabs for a long page, on one line that scrolls sideways and sticks to the top of the window. The selected tab
+ * uses .chip.active, the same highlight as a selected filter. It bleeds into the page's side padding (app.scss: 40px,
+ * 16px on small screens) so its background spans the column.
  */
-.jump-bar {
+.tab-bar {
   position: sticky;
   top: 0;
   z-index: 20;
@@ -351,7 +352,7 @@
 }
 
 @media (max-width: 800px) {
-  .jump-bar {
+  .tab-bar {
     margin: 0 -16px;
     padding: 10px 16px;
   }

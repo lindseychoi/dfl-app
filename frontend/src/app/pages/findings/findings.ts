@@ -1,6 +1,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { TERMS, TERM_GROUPS } from '../../models/glossary';
-import { Component, computed, DOCUMENT, inject, signal } from '@angular/core';
+import { Component, computed, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router } from '@angular/router';
+import { map } from 'rxjs';
+import { TERMS } from '../../models/glossary';
 import { FoldScore, ModelReport, RankedObject, ScoreName, SliceScores } from '../../models/ml.model';
 import { MlService } from '../../services/ml.service';
 
@@ -32,17 +35,17 @@ const UNKNOWN_TYPES: Record<string, string> = {
 /** The comparison models, in the order report.json lists them. Any others follow. */
 const MODEL_ORDER = ['baseline', 'naive_bayes', 'naive_bayes_no_period', 'logistic_regression', 'random_forest'];
 
-/** The page's sections, for the jump bar. Each id is a section id in the template. */
-const SECTIONS = [
+/** The page's tabs. The selected one is in the URL (?tab=metrics), so a link can open it; Summary is the default. */
+const TABS = [
   { id: 'summary', label: 'Summary' },
   { id: 'metrics', label: 'Metrics' },
-  { id: 'models', label: 'Model comparison' },
+  { id: 'models', label: 'Models' },
   { id: 'robustness', label: 'Robustness' },
-  { id: 'mistakes', label: 'Mistakes' },
   { id: 'unknowns', label: 'Unknowns' },
   { id: 'method', label: 'Method' },
-  { id: 'terms', label: 'Terms' },
-];
+] as const;
+type TabId = (typeof TABS)[number]['id'];
+const toTab = (value: string | null): TabId => TABS.find((t) => t.id === value)?.id ?? 'summary';
 
 /** Rates print as percentages; AUCs and the Brier score as decimals, the way they're usually reported. */
 type Format = 'pct' | 'dec';
@@ -117,470 +120,479 @@ interface CheckRow {
     </header>
 
     @if (report(); as r) {
-      <p class="muted lede">
-        The model reads four numbers about an orbit ({{ featureList() }}) and says whether the object is trash:
-        {{ r.definition.toLowerCase() }}. It learned from {{ r.splitDetails.trainRows.toLocaleString() }} objects whose
-        answer the catalog knows, and was tested on objects from launches it had never seen. Trash is the positive class
-        in every score below.
-      </p>
-
-      <nav class="jump-bar" aria-label="Sections of this page">
-        @for (s of sections; track s.id) {
-          <button type="button" class="chip" (click)="jump(s.id)">{{ s.label }}</button>
+      <div #tabBar class="tab-bar" role="tablist" aria-label="Findings">
+        @for (t of tabs; track t.id) {
+          <button
+            type="button"
+            role="tab"
+            class="chip"
+            [id]="'tab-' + t.id"
+            [class.active]="tab() === t.id"
+            [attr.aria-selected]="tab() === t.id"
+            [attr.aria-controls]="tab() === t.id ? 'tab-panel' : null"
+            [tabIndex]="tab() === t.id ? 0 : -1"
+            (click)="select(t.id)"
+            (keydown)="onTabKey($event)"
+          >
+            {{ t.label }}
+          </button>
         }
-      </nav>
+      </div>
 
-      <section id="summary" class="summary" tabindex="-1" aria-labelledby="summary-title">
-        <h2 id="summary-title" class="visually-hidden">Summary</h2>
-        <p class="dim caption">
-          Cross-validated: the mean of 5 rounds, each tested on launches the model never saw.
-        </p>
-        <div class="tiles">
-          @for (t of tiles(); track t.label) {
-            <div class="panel tile">
-              <span class="muted"><span class="tip" tabindex="0" [attr.data-tip]="t.tip">{{ t.label }}</span></span>
-              <!-- No whitespace before the sd: a space at this font size is a wide gap -->
-              <span class="value"
-                >{{ fmt(t.score?.mean, t.format) }}@if (t.score) {<span class="sd">{{ spread(t.score.std, t.format) }}</span>}</span
-              >
-              <span class="dim">{{ t.note }}</span>
+      <div #panel id="tab-panel" class="tab-panel" role="tabpanel" tabindex="0" [attr.aria-labelledby]="'tab-' + tab()">
+        @switch (tab()) {
+          @case ('summary') {
+            <p class="muted lede">
+              The model reads four numbers about an orbit ({{ featureList() }}) and says whether the object is trash:
+              {{ r.definition.toLowerCase() }}. It learned from {{ r.splitDetails.trainRows.toLocaleString() }} objects whose
+              answer the catalog knows, and was tested on objects from launches it had never seen. Trash is the positive class
+              in every score below.
+            </p>
+            <section class="summary" aria-labelledby="summary-title">
+              <h2 id="summary-title" class="visually-hidden">Summary</h2>
+              <p class="dim caption">
+                Cross-validated: the mean of 5 rounds, each tested on launches the model never saw.
+              </p>
+              <div class="tiles">
+                @for (t of tiles(); track t.label) {
+                  <div class="panel tile">
+                    <span class="muted"><span class="tip" tabindex="0" [attr.data-tip]="t.tip">{{ t.label }}</span></span>
+                    <!-- No whitespace before the sd: a space at this font size is a wide gap -->
+                    <span class="value"
+                      >{{ fmt(t.score?.mean, t.format) }}@if (t.score) {<span class="sd">{{ spread(t.score.std, t.format) }}</span>}</span
+                    >
+                    <span class="dim">{{ t.note }}</span>
+                  </div>
+                }
+              </div>
+
+              <div class="panel findings">
+                <h2>Key findings</h2>
+                <ul>
+                  @if (hardest(); as hard) {
+                    @if (easiest(); as easy) {
+                      @if (easy.key !== hard.key) {
+                        <li>
+                          It catches <strong>{{ pct(easy.value) }} of {{ easy.name.toLowerCase() }}</strong>
+                          {{ easy.value - hard.value >= 0.03 ? 'but only' : 'and' }}
+                          <strong>{{ pct(hard.value) }} of {{ hard.name.toLowerCase() }}</strong>.
+                          @if (hard.key === 'deadPayload') {
+                            A satellite that stops working usually stays in the orbit it worked in, so its orbit looks the
+                            same either way.
+                          }
+                        </li>
+                      }
+                    }
+                  }
+                  @if (withoutEasy(); as w) {
+                    <li>
+                      Without the easiest objects, balanced accuracy drops from {{ pct(w.full) }} on the final test to
+                      <strong>{{ pct(w.starlink) }}</strong> without Starlink and <strong>{{ pct(w.fengyun) }}</strong> without
+                      the Fengyun-1C debris cloud.
+                    </li>
+                  }
+                  @if (rareTrash(); as rare) {
+                    <li>
+                      Precision falls to <strong>{{ pct(rare.precision) }}</strong> on {{ rare.scoredOn }}, where only
+                      {{ pct(rare.trashShare) }} of objects are trash. Recall there is {{ pct(rare.recall) }}.
+                    </li>
+                  }
+                  <li>
+                    <strong>{{ r.unknowns.predictedTrash.toLocaleString() }} of {{ r.unknowns.count.toLocaleString() }}</strong>
+                    objects the catalog can't label ({{ pct(unknownShare(), 0) }}) look like trash to the model.
+                  </li>
+                </ul>
+              </div>
+            </section>
+          }
+
+          @case ('metrics') {
+            <section class="panel scorecard-panel">
+              <h2>Evaluation metrics</h2>
+              <p class="dim intro">
+                Every score for the deployed model, cross-validated and on the final held-out test. Trash is the positive
+                class.
+              </p>
+              <div class="table-scroll">
+                <table class="data-table scorecard">
+                  <thead>
+                    <tr>
+                      <th scope="col">Metric</th>
+                      <th scope="col" class="col-what">What it measures</th>
+                      <th scope="col" class="col-formula">Formula</th>
+                      <th scope="col" class="num">Cross-validated<span class="sub">mean ± sd, 5 folds</span></th>
+                      <th scope="col" class="num">Final test<span class="sub">{{ r.splitDetails.testRows.toLocaleString() }} objects</span></th>
+                    </tr>
+                  </thead>
+                  @for (g of scoreGroups(); track g.title) {
+                    <tbody>
+                      <tr class="group">
+                        <th scope="rowgroup" colspan="5">{{ g.title }} <span class="dim">{{ g.note }}</span></th>
+                      </tr>
+                      @for (row of g.rows; track row.name) {
+                        <tr [class.hl]="row.headline">
+                          <th scope="row">
+                            <span class="metric">
+                              {{ row.name }}
+                              @if (row.headline) {
+                                <span class="tag">Headline</span>
+                              }
+                            </span>
+                            <!-- Narrow panels hide the two columns below and show this instead -->
+                            <span class="what-inline">
+                              {{ row.what }}
+                              @if (row.formula) {
+                                <span class="formula-inline">{{ row.formula }}</span>
+                              }
+                            </span>
+                          </th>
+                          <td class="desc">{{ row.what }}</td>
+                          <td class="formula">{{ row.formula ?? '' }}</td>
+                          <td class="num">
+                            @if (row.cv) {
+                              {{ fmt(row.cv.mean, row.format) }}<span class="sd">{{ spread(row.cv.std, row.format) }}</span>
+                            } @else {
+                              <span class="dim" aria-label="Not recorded">—</span>
+                            }
+                          </td>
+                          <td class="num">{{ fmt(row.test, row.format) }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  }
+                </table>
+              </div>
+              <p class="dim note">
+                Accuracy and F1 weren't recorded per fold, so they come from the final test only.
+                @if (r.metrics.balancedAccuracy > r.metrics.groupedCvBalancedAccuracy) {
+                  The final test is one draw of {{ r.splitDetails.testLaunches.toLocaleString() }} launches, and it lands a
+                  little above the cross-validated mean.
+                }
+              </p>
+            </section>
+
+            <div class="row">
+              @if (matrix(); as mx) {
+                <section class="panel" aria-labelledby="matrix-title">
+                  <h2 id="matrix-title"><span class="tip" tabindex="0" [attr.data-tip]="tips.matrix">Confusion matrix</span></h2>
+                  <p class="dim intro">Every object in the final test, by what the catalog says and what the model said.</p>
+                  <div class="table-scroll">
+                    <table class="matrix">
+                      <thead>
+                        <tr>
+                          <td></td>
+                          <th scope="col">Predicted not trash</th>
+                          <th scope="col">Predicted trash</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (row of mx.rows; track row.label) {
+                          <tr>
+                            <th scope="row">Actually {{ row.label }}</th>
+                            @for (cell of row.cells; track cell.abbr) {
+                              <td [class.correct]="cell.correct">
+                                <span class="count">{{ cell.count.toLocaleString() }}</span>
+                                <span class="term">{{ cell.term }} <span class="dim">({{ cell.abbr }})</span></span>
+                                <span class="dim">{{ pct(cell.share) }} of {{ row.of }}</span>
+                              </td>
+                            }
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                  <table class="data-table formulas">
+                    <caption class="visually-hidden">How the scores come from the matrix</caption>
+                    <tbody>
+                      @for (f of mx.formulas; track f.name) {
+                        <tr>
+                          <th scope="row">{{ f.name }}</th>
+                          <td class="formula">{{ f.formula }} = {{ f.worked }}</td>
+                          <td class="num">{{ pct(f.value) }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                  <p class="dim note">
+                    Highlighted boxes are right answers. A false positive is a false alarm: a working object called trash. A
+                    false negative is a miss: trash let through.
+                  </p>
+                </section>
+              }
+
+              <section class="panel">
+                <h2>Right answers, by kind</h2>
+                <p class="dim intro">Of each kind of object in the final test, the share the model labeled correctly.</p>
+                <ul class="meter-list">
+                  @for (k of kinds(); track k.key) {
+                    <li>
+                      <span class="bar-label">
+                        {{ k.name }}
+                        @if (k.rows !== null) {
+                          <span class="dim">{{ k.rows.toLocaleString() }} in test</span>
+                        }
+                      </span>
+                      <span class="meter"><span [style.width.%]="k.value * 100"></span></span>
+                      <span class="num">{{ pct(k.value) }}</span>
+                    </li>
+                  }
+                </ul>
+                <p class="dim note">
+                  For trash this is recall: the share caught. For working satellites it is specificity: the share left alone.
+                </p>
+              </section>
             </div>
           }
-        </div>
 
-        <div class="panel findings">
-          <h2>Key findings</h2>
-          <ul>
-            @if (hardest(); as hard) {
-              @if (easiest(); as easy) {
-                @if (easy.key !== hard.key) {
-                  <li>
-                    It catches <strong>{{ pct(easy.value) }} of {{ easy.name.toLowerCase() }}</strong>
-                    {{ easy.value - hard.value >= 0.03 ? 'but only' : 'and' }}
-                    <strong>{{ pct(hard.value) }} of {{ hard.name.toLowerCase() }}</strong>.
-                    @if (hard.key === 'deadPayload') {
-                      A satellite that stops working usually stays in the orbit it worked in, so its orbit looks the
-                      same either way.
-                    }
-                  </li>
-                }
-              }
-            }
-            @if (withoutEasy(); as w) {
-              <li>
-                Without the easiest objects, balanced accuracy drops from {{ pct(w.full) }} on the final test to
-                <strong>{{ pct(w.starlink) }}</strong> without Starlink and <strong>{{ pct(w.fengyun) }}</strong> without
-                the Fengyun-1C debris cloud.
-              </li>
-            }
-            @if (rareTrash(); as rare) {
-              <li>
-                Precision falls to <strong>{{ pct(rare.precision) }}</strong> on {{ rare.scoredOn }}, where only
-                {{ pct(rare.trashShare) }} of objects are trash. Recall there is {{ pct(rare.recall) }}.
-              </li>
-            }
-            <li>
-              <strong>{{ r.unknowns.predictedTrash.toLocaleString() }} of {{ r.unknowns.count.toLocaleString() }}</strong>
-              objects the catalog can't label ({{ pct(unknownShare(), 0) }}) look like trash to the model.
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <section id="metrics" class="panel" tabindex="-1">
-        <h2>Evaluation metrics</h2>
-        <p class="dim intro">Every score for the deployed model, cross-validated and on the final held-out test.</p>
-        <div class="table-scroll">
-          <table class="data-table scorecard">
-            <thead>
-              <tr>
-                <th scope="col">Metric</th>
-                <th scope="col" class="col-what">What it measures</th>
-                <th scope="col" class="col-formula">Formula</th>
-                <th scope="col" class="num">Cross-validated<span class="sub">mean ± sd, 5 folds</span></th>
-                <th scope="col" class="num">Final test<span class="sub">{{ r.splitDetails.testRows.toLocaleString() }} objects</span></th>
-              </tr>
-            </thead>
-            @for (g of scoreGroups(); track g.title) {
-              <tbody>
-                <tr class="group">
-                  <th scope="rowgroup" colspan="5">{{ g.title }} <span class="dim">{{ g.note }}</span></th>
-                </tr>
-                @for (row of g.rows; track row.name) {
-                  <tr [class.hl]="row.headline">
-                    <th scope="row">
-                      <span class="metric">
-                        {{ row.name }}
-                        @if (row.headline) {
-                          <span class="tag">Headline</span>
-                        }
-                      </span>
-                      <!-- Narrow panels hide the two columns below and show this instead -->
-                      <span class="what-inline">
-                        {{ row.what }}
-                        @if (row.formula) {
-                          <span class="formula-inline">{{ row.formula }}</span>
-                        }
-                      </span>
-                    </th>
-                    <td class="desc">{{ row.what }}</td>
-                    <td class="formula">{{ row.formula ?? '' }}</td>
-                    <td class="num">
-                      @if (row.cv) {
-                        {{ fmt(row.cv.mean, row.format) }}<span class="sd">{{ spread(row.cv.std, row.format) }}</span>
-                      } @else {
-                        <span class="dim" aria-label="Not recorded">—</span>
-                      }
-                    </td>
-                    <td class="num">{{ fmt(row.test, row.format) }}</td>
-                  </tr>
-                }
-              </tbody>
-            }
-          </table>
-        </div>
-        <p class="dim note">
-          Accuracy and F1 weren't recorded per fold, so they come from the final test only.
-          @if (r.metrics.balancedAccuracy > r.metrics.groupedCvBalancedAccuracy) {
-            The final test is one draw of {{ r.splitDetails.testLaunches.toLocaleString() }} launches, and it lands a
-            little above the cross-validated mean.
-          }
-        </p>
-      </section>
-
-      <div class="row">
-        @if (matrix(); as mx) {
-          <section class="panel" aria-labelledby="matrix-title">
-            <h2 id="matrix-title"><span class="tip" tabindex="0" [attr.data-tip]="tips.matrix">Confusion matrix</span></h2>
-            <p class="dim intro">Every object in the final test, by what the catalog says and what the model said.</p>
-            <div class="table-scroll">
-              <table class="matrix">
-                <thead>
-                  <tr>
-                    <td></td>
-                    <th scope="col">Predicted not trash</th>
-                    <th scope="col">Predicted trash</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (row of mx.rows; track row.label) {
+          @case ('models') {
+            <section class="panel">
+              <h2>Model comparison</h2>
+              <p class="dim intro">
+                Every model we tried, scored the same way: the mean of 5 cross-validation rounds grouped by launch.
+              </p>
+              <div class="table-scroll">
+                <table class="data-table compare">
+                  <thead>
                     <tr>
-                      <th scope="row">Actually {{ row.label }}</th>
-                      @for (cell of row.cells; track cell.abbr) {
-                        <td [class.correct]="cell.correct">
-                          <span class="count">{{ cell.count.toLocaleString() }}</span>
-                          <span class="term">{{ cell.term }} <span class="dim">({{ cell.abbr }})</span></span>
-                          <span class="dim">{{ pct(cell.share) }} of {{ row.of }}</span>
-                        </td>
+                      <th scope="col">Model</th>
+                      <th scope="col" class="meter-col"><span class="visually-hidden">Balanced accuracy, as a bar</span></th>
+                      @for (c of compareColumns; track c.key) {
+                        <th scope="col" class="num">{{ c.label }}{{ c.lowerIsBetter ? ' ↓' : '' }}</th>
                       }
                     </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-            <table class="data-table formulas">
-              <caption class="visually-hidden">How the scores come from the matrix</caption>
-              <tbody>
-                @for (f of mx.formulas; track f.name) {
-                  <tr>
-                    <th scope="row">{{ f.name }}</th>
-                    <td class="formula">{{ f.formula }} = {{ f.worked }}</td>
-                    <td class="num">{{ pct(f.value) }}</td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-            <p class="dim note">
-              Highlighted boxes are right answers. A false positive is a false alarm: a working object called trash. A
-              false negative is a miss: trash let through.
-            </p>
-          </section>
-        }
-
-        <section class="panel">
-          <h2>Right answers, by kind</h2>
-          <p class="dim intro">Of each kind of object in the final test, the share the model labeled correctly.</p>
-          <ul class="meter-list">
-            @for (k of kinds(); track k.key) {
-              <li>
-                <span class="bar-label">
-                  {{ k.name }}
-                  @if (k.rows !== null) {
-                    <span class="dim">{{ k.rows.toLocaleString() }} in test</span>
-                  }
-                </span>
-                <span class="meter"><span [style.width.%]="k.value * 100"></span></span>
-                <span class="num">{{ pct(k.value) }}</span>
-              </li>
-            }
-          </ul>
-          <p class="dim note">
-            For trash this is recall: the share caught. For working satellites it is specificity: the share left alone.
-          </p>
-        </section>
-      </div>
-
-      <section id="models" class="panel" tabindex="-1">
-        <h2>Model comparison</h2>
-        <p class="dim intro">
-          Every model we tried, scored the same way: the mean of 5 cross-validation rounds grouped by launch.
-        </p>
-        <div class="table-scroll">
-          <table class="data-table compare">
-            <thead>
-              <tr>
-                <th scope="col">Model</th>
-                <th scope="col" class="meter-col"><span class="visually-hidden">Balanced accuracy, as a bar</span></th>
-                @for (c of compareColumns; track c.key) {
-                  <th scope="col" class="num">{{ c.label }}{{ c.lowerIsBetter ? ' ↓' : '' }}</th>
-                }
-              </tr>
-            </thead>
-            <tbody>
-              @for (m of models(); track m.key) {
-                <tr [class.hl]="m.chosen">
-                  <th scope="row">
-                    {{ m.label }}
-                    @if (m.chosen) {
-                      <span class="tag">Deployed</span>
+                  </thead>
+                  <tbody>
+                    @for (m of models(); track m.key) {
+                      <tr [class.hl]="m.chosen">
+                        <th scope="row">
+                          {{ m.label }}
+                          @if (m.chosen) {
+                            <span class="tag">Deployed</span>
+                          }
+                        </th>
+                        <td class="meter-col" aria-hidden="true">
+                          <span class="meter"><span [style.width.%]="(m.balanced ?? 0) * 100"></span></span>
+                        </td>
+                        @for (cell of m.cells; track cell.key) {
+                          <td class="num" [class.best]="cell.best">{{ cell.text }}</td>
+                        }
+                      </tr>
                     }
-                  </th>
-                  <td class="meter-col" aria-hidden="true">
-                    <span class="meter"><span [style.width.%]="(m.balanced ?? 0) * 100"></span></span>
-                  </td>
-                  @for (cell of m.cells; track cell.key) {
-                    <td class="num" [class.best]="cell.best">{{ cell.text }}</td>
-                  }
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
-        <p class="dim note">
-          Bold marks the best trained model in each column (the baseline always answers "not trash", so it is left out).
-          Brier ↓: lower is better. Naive Bayes assumes the four numbers are unrelated, but period follows from perigee
-          and apogee. Logistic regression draws one straight boundary, so it can't wrap tightly around debris clouds the
-          way trees can.
-        </p>
-      </section>
-
-      <section id="robustness" class="panel" tabindex="-1">
-        <h2>Robustness checks</h2>
-        <p class="dim intro">The same model, scored in ways that are harder to look good on.</p>
-        <div class="table-scroll">
-          <table class="data-table checks">
-            <thead>
-              <tr>
-                <th scope="col">Test set</th>
-                <th scope="col" class="num">Size</th>
-                <th scope="col" class="num">Trash share</th>
-                <th scope="col" class="num">Balanced acc.</th>
-                <th scope="col" class="num">Precision</th>
-                <th scope="col" class="num">Recall</th>
-                <th scope="col" class="num">Specificity</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (c of checks(); track c.name) {
-                <tr [class.hl]="c.reference">
-                  <th scope="row">
-                    <span class="metric">{{ c.name }}</span>
-                    <span class="what">{{ c.what }}</span>
-                  </th>
-                  <td class="num dim">{{ c.size }}</td>
-                  <td class="num dim">{{ pct(c.trashShare) }}</td>
-                  <td class="num">{{ pct(c.scores.balancedAccuracy) }}</td>
-                  <td class="num">{{ pct(c.scores.trashPrecision) }}</td>
-                  <td class="num">{{ pct(c.scores.trashRecall) }}</td>
-                  <td class="num">{{ pct(c.scores.notTrashRecall) }}</td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
-        <div class="notes">
-          @if (rareTrash(); as rare) {
-            <p class="dim">
-              <strong class="muted">Why precision falls on the newest launches.</strong> Only
-              {{ pct(rare.trashShare) }} of those objects are trash. With so few real trash objects, a
-              {{ pct(rare.falseAlarmRate) }} false-alarm rate on working ones is enough to pull precision down to
-              {{ pct(rare.precision) }}.
-            </p>
-          }
-          <p class="dim">
-            <strong class="muted">Why we split by launch.</strong> Splitting at random instead would score
-            {{ pct(r.metrics.randomSplitBalancedAccuracy) }}, {{ leakGap() }} points above the honest
-            {{ pct(r.metrics.groupedCvBalancedAccuracy) }}: pieces of one breakup would land on both sides, so the test
-            would include near-copies of objects the model trained on. Per launch has no precision: it averages each
-            launch's share right within each class, which gives only recall and specificity.
-          </p>
-        </div>
-      </section>
-
-      <section id="mistakes" class="panel" tabindex="-1" aria-labelledby="mistakes-title">
-        <h2 id="mistakes-title">Most confident mistakes</h2>
-        <p class="dim intro">
-          Final-test objects the model got wrong while being surest. Confidence is the share of the forest's votes for the
-          answer it gave: a vote share, not a calibrated probability.
-        </p>
-        <div class="table-scroll">
-          <table class="data-table mistakes">
-            <thead>
-              <tr>
-                <th scope="col">Object</th>
-                <th scope="col">Kind</th>
-                <th scope="col">Catalog says</th>
-                <th scope="col">Model says</th>
-                <th scope="col" class="num">Confidence</th>
-                <th scope="col" class="num">Orbit</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (o of mistakes(); track o.noradId) {
-                <tr>
-                  <td>{{ o.name }} <span class="dim mono">#{{ o.noradId }}</span></td>
-                  <td class="dim">{{ o.kind }}</td>
-                  <td><i class="swatch" [class.trash]="o.label === 'trash'" [class.ok]="o.label !== 'trash'"></i>{{ o.label }}</td>
-                  <td><i class="swatch" [class.trash]="o.predicted === 'trash'" [class.ok]="o.predicted !== 'trash'"></i>{{ o.predicted }}</td>
-                  <td class="num">{{ pct(o.confidence) }}</td>
-                  <td class="num dim">{{ orbit(o) }}</td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
-        <p class="dim note">
-          A dead satellite parked in a working geostationary slot looks exactly like a working one. A working satellite in
-          an orbit full of old debris looks like debris. Orbit alone can't tell these apart.
-        </p>
-      </section>
-
-      <div class="row">
-        <section class="panel">
-          <h2>What the model relies on</h2>
-          <p class="dim intro">How much balanced accuracy drops when each input is scrambled.</p>
-          <ul class="meter-list">
-            @for (f of importances(); track f.name) {
-              <li>
-                <span class="bar-label">{{ f.name }}</span>
-                <span class="meter"><span [style.width.%]="f.width"></span></span>
-                <span class="num">{{ (f.value * 100).toFixed(1) }} pts</span>
-              </li>
-            }
-          </ul>
-          <p class="dim note">
-            Scrambling period barely matters: it follows from the orbit's size, so perigee and apogee already carry it.
-            This shows what the model leans on, not what makes something trash.
-          </p>
-        </section>
-
-        <section id="unknowns" class="panel" tabindex="-1">
-          <h2>The unknowns</h2>
-          <p class="unknown-line">
-            <span class="big">{{ r.unknowns.predictedTrash.toLocaleString() }}</span>
-            of {{ r.unknowns.count.toLocaleString() }} objects the catalog can't label ({{ pct(unknownShare(), 0) }}) look
-            like trash to the model.
-          </p>
-          <div class="split" role="img" [attr.aria-label]="splitLabel()">
-            <span class="part trash" [style.flex-grow]="r.unknowns.predictedTrash"></span>
-            <span class="part ok" [style.flex-grow]="r.unknowns.count - r.unknowns.predictedTrash"></span>
-          </div>
-          <div class="legend dim">
-            <span><i class="swatch trash"></i>Predicted trash {{ r.unknowns.predictedTrash.toLocaleString() }}</span>
-            <span><i class="swatch ok"></i>Predicted not trash {{ (r.unknowns.count - r.unknowns.predictedTrash).toLocaleString() }}</span>
-          </div>
-          <ul class="unknown-types dim">
-            @for (u of unknownTypes(); track u.name) {
-              <li>{{ u.name }}: {{ u.predictedTrash.toLocaleString() }} of {{ u.rows.toLocaleString() }} predicted trash</li>
-            }
-          </ul>
-          <p class="dim note">
-            They're left out of training because there's no answer to learn from, so these predictions can't be scored.
-            Predicting them is what the model is for. Almost all are satellites launched before 2000 whose status was never
-            recorded.
-          </p>
-        </section>
-      </div>
-
-      <div class="row">
-        <section id="method" class="panel" tabindex="-1">
-          <h2>Method</h2>
-          <dl>
-            <dt>Training data</dt>
-            <dd>{{ r.snapshot.file }}: {{ r.population.snapshotRows.toLocaleString() }} catalog rows, frozen so every run is comparable</dd>
-            <dt>Rows used</dt>
-            <dd>
-              {{ r.population.labeled.training.toLocaleString() }} labeled objects in Earth orbit with all four values;
-              {{ r.population.unknown.scoreable.toLocaleString() }} unknowns predicted afterwards
-            </dd>
-            <dt>Inputs</dt>
-            <dd>{{ featureNames() }}. Never names or IDs: debris names contain "DEB".</dd>
-            <dt>Split</dt>
-            <dd>
-              {{ r.split }}: {{ r.splitDetails.trainRows.toLocaleString() }} objects from
-              {{ r.splitDetails.trainLaunches.toLocaleString() }} launches to train,
-              {{ r.splitDetails.testRows.toLocaleString() }} from {{ r.splitDetails.testLaunches.toLocaleString() }} to test.
-              Every piece of a launch or breakup is on one side.
-            </dd>
-            <dt>Evaluation</dt>
-            <dd>
-              Models compared and tuned by 5-fold cross-validation grouped by launch, then scored once on the held-out
-              test. Trash is the positive class{{
-                r.model.threshold !== undefined ? ', called at a trash score of ' + r.model.threshold + ' or more' : ''
-              }}.
-            </dd>
-            <dt>Model</dt>
-            <dd>
-              {{ r.model.label }}: {{ r.model.trees }} decision trees, at most {{ r.model.params.max_depth ?? 'unlimited' }}
-              questions deep, at least {{ r.model.params.min_samples_leaf }} objects behind every answer{{
-                r.model.classWeight === 'balanced' ? ', classes weighted equally' : ''
-              }}. These settings were picked by cross-validation from 9 candidates, preferring the simplest that scored
-              about as well as the best.
-            </dd>
-            <dt>Release</dt>
-            <dd class="mono">{{ r.releaseId }}</dd>
-          </dl>
-        </section>
-
-        <section class="panel">
-          <h2>Limitations</h2>
-          <ul class="muted limits">
-            <li>A categorizer, not a detection system: it estimates a catalog label and doesn't find new debris.</li>
-            <li>Operational status in the catalog can lag reality.</li>
-            <li>
-              Starlink is {{ starlinkShare() }} of the working objects in the test. Without it, balanced accuracy drops to
-              {{ pct(r.metrics.excludingStarlink.balancedAccuracy) }}.
-            </li>
-            @if (rareTrash(); as rare) {
-              <li>
-                Where trash is rare, as on {{ rare.scoredOn }}, many of its trash calls are false alarms (precision
-                {{ pct(rare.precision) }}).
-              </li>
-            }
-            <li>Typed-in orbits far from any real object get unreliable answers.</li>
-            <li>Unknown-type objects are left out of training, so their predictions can't be scored.</li>
-            <li>Confidence is the average vote of the model's decision trees. It's a vote share, not a guarantee.</li>
-          </ul>
-        </section>
-      </div>
-
-      <section id="terms" class="panel" tabindex="-1">
-        <h2>Terms</h2>
-        <p class="dim intro">Plain definitions for the words on this page and around the app.</p>
-        <div class="terms">
-          @for (group of termGroups; track group.name) {
-            <div>
-              <h3>{{ group.name }}</h3>
-              <dl>
-                @for (t of group.terms; track t.term) {
-                  <dt>{{ t.term }}</dt>
-                  <dd>{{ t.definition }}</dd>
+                  </tbody>
+                </table>
+              </div>
+              <p class="dim note">
+                Bold marks the best trained model in each column (the baseline always answers "not trash", so it is left out).
+                Brier ↓: lower is better. Naive Bayes assumes the four numbers are unrelated, but period follows from perigee
+                and apogee. Logistic regression draws one straight boundary, so it can't wrap tightly around debris clouds the
+                way trees can.
+              </p>
+            </section>
+            <section class="panel">
+              <h2>What the model relies on</h2>
+              <p class="dim intro">How much balanced accuracy drops when each input is scrambled.</p>
+              <ul class="meter-list">
+                @for (f of importances(); track f.name) {
+                  <li>
+                    <span class="bar-label">{{ f.name }}</span>
+                    <span class="meter"><span [style.width.%]="f.width"></span></span>
+                    <span class="num">{{ (f.value * 100).toFixed(1) }} pts</span>
+                  </li>
                 }
-              </dl>
+              </ul>
+              <p class="dim note">
+                Scrambling period barely matters: it follows from the orbit's size, so perigee and apogee already carry it.
+                This shows what the model leans on, not what makes something trash.
+              </p>
+            </section>
+          }
+
+          @case ('robustness') {
+            <section class="panel">
+              <h2>Robustness checks</h2>
+              <p class="dim intro">The same model, scored in ways that are harder to look good on.</p>
+              <div class="table-scroll">
+                <table class="data-table checks">
+                  <thead>
+                    <tr>
+                      <th scope="col">Test set</th>
+                      <th scope="col" class="num">Size</th>
+                      <th scope="col" class="num">Trash share</th>
+                      <th scope="col" class="num">Balanced acc.</th>
+                      <th scope="col" class="num">Precision</th>
+                      <th scope="col" class="num">Recall</th>
+                      <th scope="col" class="num">Specificity</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (c of checks(); track c.name) {
+                      <tr [class.hl]="c.reference">
+                        <th scope="row">
+                          <span class="metric">{{ c.name }}</span>
+                          <span class="what">{{ c.what }}</span>
+                        </th>
+                        <td class="num dim">{{ c.size }}</td>
+                        <td class="num dim">{{ pct(c.trashShare) }}</td>
+                        <td class="num">{{ pct(c.scores.balancedAccuracy) }}</td>
+                        <td class="num">{{ pct(c.scores.trashPrecision) }}</td>
+                        <td class="num">{{ pct(c.scores.trashRecall) }}</td>
+                        <td class="num">{{ pct(c.scores.notTrashRecall) }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+              <div class="notes">
+                @if (rareTrash(); as rare) {
+                  <p class="dim">
+                    <strong class="muted">Why precision falls on the newest launches.</strong> Only
+                    {{ pct(rare.trashShare) }} of those objects are trash. With so few real trash objects, a
+                    {{ pct(rare.falseAlarmRate) }} false-alarm rate on working ones is enough to pull precision down to
+                    {{ pct(rare.precision) }}.
+                  </p>
+                }
+                <p class="dim">
+                  <strong class="muted">Why we split by launch.</strong> Splitting at random instead would score
+                  {{ pct(r.metrics.randomSplitBalancedAccuracy) }}, {{ leakGap() }} points above the honest
+                  {{ pct(r.metrics.groupedCvBalancedAccuracy) }}: pieces of one breakup would land on both sides, so the test
+                  would include near-copies of objects the model trained on. Per launch has no precision: it averages each
+                  launch's share right within each class, which gives only recall and specificity.
+                </p>
+              </div>
+            </section>
+            <section class="panel" aria-labelledby="mistakes-title">
+              <h2 id="mistakes-title">Most confident mistakes</h2>
+              <p class="dim intro">
+                Final-test objects the model got wrong while being surest. Confidence is the share of the forest's votes for the
+                answer it gave: a vote share, not a calibrated probability.
+              </p>
+              <div class="table-scroll">
+                <table class="data-table mistakes">
+                  <thead>
+                    <tr>
+                      <th scope="col">Object</th>
+                      <th scope="col">Kind</th>
+                      <th scope="col">Catalog says</th>
+                      <th scope="col">Model says</th>
+                      <th scope="col" class="num">Confidence</th>
+                      <th scope="col" class="num">Orbit</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (o of mistakes(); track o.noradId) {
+                      <tr>
+                        <td>{{ o.name }} <span class="dim mono">#{{ o.noradId }}</span></td>
+                        <td class="dim">{{ o.kind }}</td>
+                        <td><i class="swatch" [class.trash]="o.label === 'trash'" [class.ok]="o.label !== 'trash'"></i>{{ o.label }}</td>
+                        <td><i class="swatch" [class.trash]="o.predicted === 'trash'" [class.ok]="o.predicted !== 'trash'"></i>{{ o.predicted }}</td>
+                        <td class="num">{{ pct(o.confidence) }}</td>
+                        <td class="num dim">{{ orbit(o) }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+              <p class="dim note">
+                A dead satellite parked in a working geostationary slot looks exactly like a working one. A working satellite in
+                an orbit full of old debris looks like debris. Orbit alone can't tell these apart.
+              </p>
+            </section>
+          }
+
+          @case ('unknowns') {
+            <section class="panel">
+              <h2>The unknowns</h2>
+              <p class="unknown-line">
+                <span class="big">{{ r.unknowns.predictedTrash.toLocaleString() }}</span>
+                of {{ r.unknowns.count.toLocaleString() }} objects the catalog can't label ({{ pct(unknownShare(), 0) }}) look
+                like trash to the model.
+              </p>
+              <div class="split" role="img" [attr.aria-label]="splitLabel()">
+                <span class="part trash" [style.flex-grow]="r.unknowns.predictedTrash"></span>
+                <span class="part ok" [style.flex-grow]="r.unknowns.count - r.unknowns.predictedTrash"></span>
+              </div>
+              <div class="legend dim">
+                <span><i class="swatch trash"></i>Predicted trash {{ r.unknowns.predictedTrash.toLocaleString() }}</span>
+                <span><i class="swatch ok"></i>Predicted not trash {{ (r.unknowns.count - r.unknowns.predictedTrash).toLocaleString() }}</span>
+              </div>
+              <ul class="unknown-types dim">
+                @for (u of unknownTypes(); track u.name) {
+                  <li>{{ u.name }}: {{ u.predictedTrash.toLocaleString() }} of {{ u.rows.toLocaleString() }} predicted trash</li>
+                }
+              </ul>
+              <p class="dim note">
+                They're left out of training because there's no answer to learn from, so these predictions can't be scored.
+                Predicting them is what the model is for. Almost all are satellites launched before 2000 whose status was never
+                recorded.
+              </p>
+            </section>
+          }
+
+          @case ('method') {
+            <div class="row">
+              <section class="panel">
+                <h2>Method</h2>
+                <dl>
+                  <dt>Training data</dt>
+                  <dd>{{ r.snapshot.file }}: {{ r.population.snapshotRows.toLocaleString() }} catalog rows, frozen so every run is comparable</dd>
+                  <dt>Rows used</dt>
+                  <dd>
+                    {{ r.population.labeled.training.toLocaleString() }} labeled objects in Earth orbit with all four values;
+                    {{ r.population.unknown.scoreable.toLocaleString() }} unknowns predicted afterwards
+                  </dd>
+                  <dt>Inputs</dt>
+                  <dd>{{ featureNames() }}. Never names or IDs: debris names contain "DEB".</dd>
+                  <dt>Split</dt>
+                  <dd>
+                    {{ r.split }}: {{ r.splitDetails.trainRows.toLocaleString() }} objects from
+                    {{ r.splitDetails.trainLaunches.toLocaleString() }} launches to train,
+                    {{ r.splitDetails.testRows.toLocaleString() }} from {{ r.splitDetails.testLaunches.toLocaleString() }} to test.
+                    Every piece of a launch or breakup is on one side.
+                  </dd>
+                  <dt>Evaluation</dt>
+                  <dd>
+                    Models compared and tuned by 5-fold cross-validation grouped by launch, then scored once on the held-out
+                    test. Trash is the positive class{{
+                      r.model.threshold !== undefined ? ', called at a trash score of ' + r.model.threshold + ' or more' : ''
+                    }}.
+                  </dd>
+                  <dt>Model</dt>
+                  <dd>
+                    {{ r.model.label }}: {{ r.model.trees }} decision trees, at most {{ r.model.params.max_depth ?? 'unlimited' }}
+                    questions deep, at least {{ r.model.params.min_samples_leaf }} objects behind every answer{{
+                      r.model.classWeight === 'balanced' ? ', classes weighted equally' : ''
+                    }}. These settings were picked by cross-validation from 9 candidates, preferring the simplest that scored
+                    about as well as the best.
+                  </dd>
+                  <dt>Release</dt>
+                  <dd class="mono">{{ r.releaseId }}</dd>
+                </dl>
+              </section>
+
+              <section class="panel">
+                <h2>Limitations</h2>
+                <ul class="muted limits">
+                  <li>A categorizer, not a detection system: it estimates a catalog label and doesn't find new debris.</li>
+                  <li>Operational status in the catalog can lag reality.</li>
+                  <li>
+                    Starlink is {{ starlinkShare() }} of the working objects in the test. Without it, balanced accuracy drops to
+                    {{ pct(r.metrics.excludingStarlink.balancedAccuracy) }}.
+                  </li>
+                  @if (rareTrash(); as rare) {
+                    <li>
+                      Where trash is rare, as on {{ rare.scoredOn }}, many of its trash calls are false alarms (precision
+                      {{ pct(rare.precision) }}).
+                    </li>
+                  }
+                  <li>Typed-in orbits far from any real object get unreliable answers.</li>
+                  <li>Unknown-type objects are left out of training, so their predictions can't be scored.</li>
+                  <li>Confidence is the average vote of the model's decision trees. It's a vote share, not a guarantee.</li>
+                </ul>
+              </section>
             </div>
           }
-        </div>
-      </section>
+        }
+      </div>
 
       <p class="dim mono">Generated from the live model's report.json · release {{ r.releaseId }}</p>
     } @else if (error()) {
@@ -596,16 +608,6 @@ interface CheckRow {
       gap: 20px;
       width: 100%;
       max-width: 1280px;
-    }
-    .terms {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
-      gap: 24px 32px;
-    }
-    .terms h3 {
-      margin: 0 0 10px;
-      font-size: 14px;
-      color: var(--cyan);
     }
     header {
       display: flex;
@@ -635,9 +637,17 @@ interface CheckRow {
       line-height: 1.6;
     }
 
-    /* Leaves room for the jump bar above a section it scrolled to */
-    [id] {
-      scroll-margin-top: 76px;
+    /*
+     * The selected tab's cards. The scroll margin is the tab bar's height plus the gap, for scrolling back to the top.
+     * The min-height keeps the page at least a screen taller than the panel's top: while one tab's cards swap for
+     * another's, the panel can be empty for a frame, and a shorter page would make the browser clamp the scroll to 0.
+     */
+    .tab-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      min-height: calc(100vh - 80px);
+      scroll-margin-top: 80px;
     }
 
     .summary {
@@ -748,7 +758,7 @@ interface CheckRow {
       text-transform: none;
     }
     /* A narrow scorecard moves each description under its metric's name. */
-    #metrics {
+    .scorecard-panel {
       container-type: inline-size;
     }
     .what-inline {
@@ -942,17 +952,23 @@ interface CheckRow {
 })
 export class Findings {
   private readonly ml = inject(MlService);
-  private readonly document = inject(DOCUMENT);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly tabBar = viewChild<ElementRef<HTMLElement>>('tabBar');
+  private readonly panel = viewChild<ElementRef<HTMLElement>>('panel');
 
   protected readonly report = signal<ModelReport | null>(null);
   protected readonly error = signal('');
   protected readonly pct = pct;
   protected readonly fmt = fmt;
   protected readonly spread = spread;
-  protected readonly sections = SECTIONS;
+  protected readonly tabs = TABS;
   protected readonly compareColumns = COMPARE;
+  protected readonly tab = toSignal(this.route.queryParamMap.pipe(map((params) => toTab(params.get('tab')))), {
+    initialValue: 'summary' as TabId,
+  });
 
-  /** Tooltips come from the shared glossary, the same text as the Terms section at the bottom. */
+  /** Tooltips come from the shared glossary, the same text as the Glossary page. */
   protected readonly tips = {
     balancedAccuracy: TERMS.balancedAccuracy.definition,
     precision: TERMS.precision.definition,
@@ -960,10 +976,6 @@ export class Findings {
     rocAuc: TERMS.rocAuc.definition,
     matrix: TERMS.confusionMatrix.definition,
   };
-  protected readonly termGroups = TERM_GROUPS.map((name) => ({
-    name,
-    terms: Object.values(TERMS).filter((t) => t.group === name),
-  }));
 
   /** The deployed model's entry in the comparison, which holds its cross-validation and test scores. */
   private readonly chosenKey = computed(() => this.report()?.model.key ?? 'random_forest');
@@ -1319,15 +1331,39 @@ export class Findings {
     });
   }
 
-  /** Scrolls a section to the top, under the jump bar, and moves focus there for keyboard and screen-reader users. */
-  protected jump(id: string) {
-    const target = this.document.getElementById(id);
-    if (!target) {
+  /** Shows a tab and puts it in the URL. Replaces the history entry, like the Data page's filters. */
+  protected select(id: TabId) {
+    if (id === this.tab()) {
       return;
     }
-    const reduce = this.document.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
-    target.focus({ preventScroll: true });
+    // Scrolled down past the start of the cards, with the tab bar stuck to the top: go back to the start, so the new tab
+    // opens at its first card instead of partway down.
+    const bar = this.tabBar()?.nativeElement;
+    const panel = this.panel()?.nativeElement;
+    if (bar && panel && panel.getBoundingClientRect().top < bar.getBoundingClientRect().bottom) {
+      panel.scrollIntoView({ block: 'start' });
+    }
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { tab: id === 'summary' ? null : id },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+  }
+
+  /** Arrow keys, Home and End move between tabs and select them, the usual keyboard pattern for tabs. */
+  protected onTabKey(event: KeyboardEvent) {
+    const buttons = Array.from(this.tabBar()?.nativeElement.querySelectorAll<HTMLElement>('[role="tab"]') ?? []);
+    const i = buttons.indexOf(event.currentTarget as HTMLElement);
+    const last = buttons.length - 1;
+    const moves: Record<string, number> = { ArrowRight: i === last ? 0 : i + 1, ArrowLeft: i === 0 ? last : i - 1, Home: 0, End: last };
+    const next = moves[event.key];
+    if (i < 0 || next === undefined) {
+      return;
+    }
+    event.preventDefault();
+    buttons[next].focus();
+    this.select(TABS[next].id);
   }
 
   protected date(iso: string) {

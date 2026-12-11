@@ -1,6 +1,6 @@
 /**
- * Every term the app explains, in one place. Tooltips across the pages and the Terms section on Findings both read
- * from here, so a definition can't say one thing on hover and another in the glossary.
+ * Every term the app explains, in one place. Tooltips across the pages and the Glossary page both read from here, so a
+ * definition can't say one thing on hover and another in the glossary. Terms show in the order written here.
  */
 export type TermGroup = 'Orbits' | 'The catalog' | 'The model' | 'Scores';
 
@@ -96,6 +96,11 @@ export const TERMS = {
     group: 'The catalog',
     definition: "SpaceX's internet constellation: thousands of working satellites in a few nearly identical orbits, about two thirds of everything not trash.",
   },
+  fengyun1c: {
+    term: 'Fengyun-1C',
+    group: 'The catalog',
+    definition: 'A weather satellite China destroyed in a 2007 anti-satellite test. It left the biggest single debris cloud in the catalog.',
+  },
   orbitData: {
     term: 'Orbit data (GP elements)',
     group: 'The catalog',
@@ -107,6 +112,11 @@ export const TERMS = {
     term: 'Random forest',
     group: 'The model',
     definition: 'Many decision trees, each a flowchart of yes/no questions about the orbit, trained on slightly different samples. They vote, and the majority wins.',
+  },
+  trashScore: {
+    term: 'Trash score',
+    group: 'The model',
+    definition: "The share of the model's decision trees that vote trash, from 0 to 1. At 0.5 or more, the answer is trash.",
   },
   confidence: {
     term: 'Confidence',
@@ -143,8 +153,33 @@ export const TERMS = {
     group: 'The model',
     definition: 'A model that always gives the most common answer. Anything worth using has to beat it.',
   },
+  naiveBayes: {
+    term: 'Naive Bayes',
+    group: 'The model',
+    definition: "A simple model that treats each input as unrelated to the others. That doesn't hold here: period follows from perigee and apogee.",
+  },
+  logisticRegression: {
+    term: 'Logistic regression',
+    group: 'The model',
+    definition: "A model that draws one straight boundary between trash and not trash, so it can't wrap tightly around debris clouds the way trees can.",
+  },
+  permutationImportance: {
+    term: 'Permutation importance',
+    group: 'The model',
+    definition: 'How much the score drops when one input is shuffled, cutting its link to the answer. It shows what the model leans on, not what makes something trash.',
+  },
 
   // ---- Scores ----
+  positiveClass: {
+    term: 'Positive class',
+    group: 'Scores',
+    definition: 'The answer the scores are about. Here it is trash, so precision and recall describe how the model handles trash.',
+  },
+  accuracy: {
+    term: 'Accuracy',
+    group: 'Scores',
+    definition: 'The share of all objects labeled correctly. It can look good just by favoring the more common answer, so the headline score is balanced accuracy.',
+  },
   balancedAccuracy: {
     term: 'Balanced accuracy',
     group: 'Scores',
@@ -165,6 +200,11 @@ export const TERMS = {
     group: 'Scores',
     definition: 'Of the working objects, the share the model leaves alone. Recall on not trash.',
   },
+  f1: {
+    term: 'F1 score',
+    group: 'Scores',
+    definition: "Precision and recall in one number, their harmonic mean. It's low if either one is low.",
+  },
   confusionMatrix: {
     term: 'Confusion matrix',
     group: 'Scores',
@@ -179,5 +219,20 @@ export const TERMS = {
     term: 'ROC AUC',
     group: 'Scores',
     definition: 'The chance that a random trash object gets a higher trash score than a random working one. 0.5 is guessing, 1 is perfect.',
+  },
+  prAuc: {
+    term: 'PR AUC',
+    group: 'Scores',
+    definition: 'Average precision over every trash-score cutoff. Guessing scores the share of objects that are trash, so read it against that.',
+  },
+  brierScore: {
+    term: 'Brier score',
+    group: 'Scores',
+    definition: 'The average squared gap between the trash score and the right answer (1 for trash, 0 for not). Lower is better; always saying 0.5 scores 0.25.',
+  },
+  spread: {
+    term: '± (standard deviation)',
+    group: 'Scores',
+    definition: 'How much a cross-validated score moved between its 5 rounds. A small spread means the score is steady.',
   },
 } as const satisfies Record<string, Term>;

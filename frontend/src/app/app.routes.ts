@@ -13,6 +13,8 @@ export const routes: Routes = [
   { path: 'data', loadComponent: () => import('./pages/data/data').then((m) => m.Data), canActivate: [authGuard] },
   // Lazy-loaded: the long report page; preloaded after login (preload-after-login.ts)
   { path: 'findings', loadComponent: () => import('./pages/findings/findings').then((m) => m.Findings), canActivate: [authGuard] },
+  // Lazy-loaded like Findings, and preloaded after login too
+  { path: 'glossary', loadComponent: () => import('./pages/glossary/glossary').then((m) => m.Glossary), canActivate: [authGuard] },
   // Lazy-loaded: only admins open it
   { path: 'admin', loadComponent: () => import('./pages/admin/admin').then((m) => m.Admin), canActivate: [authGuard, adminGuard] },
   { path: '**', redirectTo: '' },

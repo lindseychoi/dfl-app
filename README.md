@@ -9,7 +9,7 @@ What's in it so far:
 - JWT login with bcrypt password hashing, and `admin` and `user` roles
 - The CelesTrak catalog (71,231 objects) in MongoDB, each labeled trash, not trash or unknown by the rule in `shared/trash-definition.json`, and served to the frontend through `/objects` and `/summary`
 - A seed script that creates the admin login, loads the frozen catalog snapshot, and scores it with the model
-- An Angular app with a dark theme: login page, sidebar, route guards, an interceptor that adds the token and logs out on a 401, and the Overview, Categorize (the globe, plus its Categorize dialog), Data and Findings pages (most still placeholders)
+- An Angular app with a dark theme: login page, sidebar, route guards, an interceptor that adds the token and logs out on a 401, and the Overview, Categorize (the globe, plus its Categorize dialog), Data, Findings and Glossary pages (most still placeholders)
 - A Cesium globe that plots objects from their CelesTrak orbital elements, with positions computed in a web worker. It has no data until the first catalog pull.
 - A Python ML service with the trained random forest (v1, committed in `ml/models/`): `/predict` for the Categorize dialog, `/predict/batch` for scoring the catalog, and `/model/info` and `/model/report`
 - CI (GitHub Actions) for all three parts, and a Heroku build script
@@ -43,7 +43,7 @@ Angular (:4200) ──► Express API (:3000) ──► ML service (:8000)
 
 ```
 frontend/            Angular app
-  src/app/pages/       Login, Overview, Categorize (`pages/globe/`: the globe and its dialog), Data, Findings, and an admin-only example page
+  src/app/pages/       Login, Overview, Categorize (`pages/globe/`: the globe and its dialog), Data, Findings, Glossary, and an admin-only example page
   src/app/components/  Shared confirm/alert dialog
   src/app/models/      Interfaces and shared constants
   src/app/services/    API calls and login state

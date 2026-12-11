@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Raccoon in a space helmet</title>
+  <defs>
+    <clipPath id="visor">
+      <ellipse cx="32" cy="30.5" rx="26" ry="25.5"/>
+    </clipPath>
+  </defs>
+
+  <!-- Helmet shell and collar -->
+  <rect x="14" y="48" width="36" height="14" rx="6" fill="#a9bad3" stroke="#152737" stroke-width="2"/>
+  <ellipse cx="32" cy="30.5" rx="30" ry="29.5" fill="#4cc9f0" stroke="#152737" stroke-width="1.5"/>
+  <g clip-path="url(#visor)">
+    <ellipse cx="32" cy="30.5" rx="26" ry="25.5" fill="#183652"/>
+
+    <!-- Pointed ears and silver cheeks -->
+    <path d="M10 35 Q8 22 11 15 Q14 13 23 21 Q32 17 41 21 Q50 13 53 15 Q56 22 54 35 Q61 40 60 48 Q53 57 32 59 Q11 57 4 48 Q3 40 10 35Z" fill="#9ca9b9"/>
+    <path d="M13 27 Q12 22 13 19 Q16 19 20 24Z M51 27 Q52 22 51 19 Q48 19 44 24Z" fill="#262b38"/>
+
+    <!-- Pale brows frame the raccoon's continuous dark mask -->
+    <path d="M4 38 Q10 34 17 27 Q25 20 32 33 Q39 20 47 27 Q54 34 60 38 L60 49 L4 49Z" fill="#e5edf3"/>
+    <path d="M3 40 C12 36 16 28 22 28 Q28 28 32 34 Q36 28 42 28 C48 28 52 36 61 40 L59 48 Q53 53 46 53 Q39 52 32 46 Q25 52 18 53 Q11 53 5 48Z" fill="#222533"/>
+    <g fill="#f7fbff">
+      <ellipse cx="22" cy="36.5" rx="4.5" ry="4.8"/>
+      <ellipse cx="42" cy="36.5" rx="4.5" ry="4.8"/>
+    </g>
+    <g fill="#171d28">
+      <circle cx="23.2" cy="35.5" r="2.7"/>
+      <circle cx="43.2" cy="35.5" r="2.7"/>
+    </g>
+
+    <!-- Muzzle and nose -->
+    <path d="M16 55 Q19 47 24 45 Q32 37 40 45 Q45 47 48 55 Q32 63 16 55Z" fill="#e5edf3"/>
+    <path d="M27.5 44.5 C27.5 41.5 36.5 41.5 36.5 44.5 Q36 47 32 48.5 Q28 47 27.5 44.5Z" fill="#171d28"/>
+    <ellipse cx="32" cy="52" rx="1.8" ry="2.2" fill="#37313e"/>
+    <path d="M14 15 Q18 10 24 9" fill="none" stroke="#e8f7ff" stroke-width="2.8" stroke-linecap="round"/>
+  </g>
+
+  <g fill="#c9d9e4" stroke="#152737" stroke-width="1.6">
+    <rect x="1" y="31" width="5" height="14" rx="2.5"/>
+    <rect x="58" y="31" width="5" height="14" rx="2.5"/>
+    <rect x="26" y="57" width="12" height="5" rx="2.5" fill="#4cc9f0"/>
+  </g>
+</svg>
