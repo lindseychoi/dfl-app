@@ -52,9 +52,11 @@ const FOCUS_HEIGHT_M = 6_000_000;
 const POINTS_PER_FRAME = 2_000;
 /** Matches the loading card's CSS fade-out. */
 const CARD_FADE_MS = 300;
+const POINT_ALPHA = 0.55;
+/** The ~16k working satellites are fainter than the rest, so the green doesn't read as a solid sheet. */
+const NOT_TRASH_ALPHA = 0.3;
 /** How long the loading card's number takes to count up. */
 const COUNT_UP_MS = 800;
-const POINT_ALPHA = 0.55;
 const GLOBE = Color.fromCssColorString('#060c1a');
 const GRID = Color.fromCssColorString('#4cc9f0');
 const REFRESH_MS = 5000;
@@ -670,7 +672,7 @@ export class Globe {
       const verdict = verdictOf(object);
       const color = verdict === 'unknown' ? UNKNOWN : verdict === 'trash' ? TRASH : NOT_TRASH;
       const isSelected = object === selected;
-      point.color = color.withAlpha(isSelected ? 1 : POINT_ALPHA);
+      point.color = color.withAlpha(isSelected ? 1 : verdict === 'not_trash' ? NOT_TRASH_ALPHA : POINT_ALPHA);
       // The selected object stays visible even if its layer is switched off
       point.show = this.placed[i] === 1 && (isSelected || shown.has(layerOf(object)));
     });
