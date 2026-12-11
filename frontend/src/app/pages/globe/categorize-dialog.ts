@@ -2,15 +2,24 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
-import { MAT_DIALOG_DATA, MatDialogModule } from '@angular/material/dialog';
-import { CatalogRow, Label } from '../../models/catalog.model';
+import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
+import { CatalogRow, Label, hasPosition } from '../../models/catalog.model';
 import { Verdict } from '../../models/ml.model';
 import { CatalogService } from '../../services/catalog.service';
 import { MlService } from '../../services/ml.service';
 
-/** What the globe passes in: the selected object's NORAD ID, so the dialog opens with its orbit filled in. */
+/**
+ * What opens the dialog prefilled: a catalog row the caller already has (the Data grid), or just a NORAD ID to
+ * look up (the globe's selected object). With neither, it opens empty.
+ */
 export interface CategorizeData {
+  row?: CatalogRow;
   noradId?: number;
+}
+
+/** What the dialog closes with when someone presses "Show on globe". The opener decides how to get there. */
+export interface CategorizeResult {
+  showOnGlobe: number;
 }
 
 const MAX_MATCHES = 8;
@@ -94,10 +103,17 @@ const labelText = (label: Label) => (label === null ? 'Unknown' : label === 'tra
 
       <section class="verdict" aria-live="polite">
         @if (picked(); as row) {
-          <dl>
-            <dt>Object</dt><dd>{{ row.name }} ({{ row.noradId }})</dd>
-            <dt>Catalog says</dt><dd>{{ labelText(row.label) }}</dd>
-          </dl>
+          <div class="object">
+            <dl>
+              <dt>Object</dt><dd>{{ row.name }} ({{ row.noradId }})</dd>
+              <dt>Catalog says</dt><dd>{{ labelText(row.label) }}</dd>
+            </dl>
+            @if (onGlobe()) {
+              <button type="button" class="btn ghost" (click)="showOnGlobe(row)">
+                <mat-icon>public</mat-icon>Show on globe
+              </button>
+            }
+          </div>
           @if (!row.hasOrbitalValues) {
             <p class="dim">The catalog has no orbital values for this object, so it can't be categorized.</p>
           }
@@ -227,6 +243,18 @@ const labelText = (label: Label) => (label === null ? 'Unknown' : label === 'tra
       flex-direction: column;
       gap: 14px;
     }
+    .object {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .object .btn mat-icon {
+      width: 18px;
+      height: 18px;
+      font-size: 18px;
+    }
     dl {
       display: grid;
       grid-template-columns: auto 1fr;
@@ -275,8 +303,14 @@ export class CategorizeDialog {
   private readonly ml = inject(MlService);
   private readonly catalog = inject(CatalogService);
   private readonly data = inject<CategorizeData>(MAT_DIALOG_DATA);
+  private readonly dialogRef = inject<MatDialogRef<CategorizeDialog, CategorizeResult>>(MatDialogRef);
 
   protected readonly labelText = labelText;
+  /** Whether the picked object has a position the globe can show. */
+  protected readonly onGlobe = computed(() => {
+    const row = this.picked();
+    return row !== null && hasPosition(row);
+  });
   protected readonly confidenceTip =
     'The model is a forest of decision trees that each vote trash or not trash. This is their average vote for the answer shown. It is a vote share, not a guarantee.';
   protected readonly fields = [
@@ -328,7 +362,9 @@ export class CategorizeDialog {
       this.prediction.set(null);
     });
 
-    if (this.data?.noradId) {
+    if (this.data?.row) {
+      this.pick(this.data.row);
+    } else if (this.data?.noradId) {
       this.catalog.object(this.data.noradId).subscribe({
         next: (row) => this.pick(row),
         error: (error: HttpErrorResponse) => this.error.set(error.error?.message ?? error.message),
@@ -367,6 +403,10 @@ export class CategorizeDialog {
     this.picked.set(row);
     this.prediction.set(null);
     this.error.set(null);
+  }
+
+  protected showOnGlobe(row: CatalogRow) {
+    this.dialogRef.close({ showOnGlobe: row.noradId });
   }
 
   protected enterOrbit() {

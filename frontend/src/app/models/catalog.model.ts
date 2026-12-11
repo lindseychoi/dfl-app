@@ -29,7 +29,16 @@ export interface CatalogRow {
   disagrees: boolean;
   /** The globe layer that has the object, or null when it has no position */
   orbitGroup: string | null;
+  /** Only on GET /objects/:noradId, which returns the whole stored object: its GP orbit, if it has one */
+  orbit?: { group: string } | null;
 }
+
+/**
+ * Whether the globe can show the object: CelesTrak has its position, or it's an unknown with all four orbital
+ * values, which the globe places approximately (plan.md §6).
+ */
+export const hasPosition = (row: CatalogRow) =>
+  Boolean(row.orbitGroup ?? row.orbit) || (row.label === null && row.hasOrbitalValues);
 
 interface LabelCounts {
   trash: number;

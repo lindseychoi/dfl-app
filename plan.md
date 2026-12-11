@@ -621,7 +621,8 @@ Built lean: shared CSS classes instead of small components, one file per page, a
 - [x] AG Grid (lazy-loaded route), every in-orbit object from `/objects`, sort and 50-row pages, themed from the tokens
 - [x] Search by name, NORAD ID or launch; filter chips with counts (All, Trash, Not trash, Model disagrees, Unknown). The chip is in the URL (`/data?filter=unknown`) so other pages can link to a view.
 - [x] Model and confidence columns hidden until objects have predictions; "Model disagrees" disabled until then
-- [ ] Row actions: show on globe, categorize
+- [x] Row click (or Enter) opens the Categorize dialog filled in from the row (Dec 10)
+- [x] Show on globe (Dec 10): a button in the Categorize dialog, next to the picked object, instead of a column in the grid. From Data it opens /categorize?norad=ID; on the globe page it flies there directly. Either way the object is selected, enlarged and ringed.
 - [ ] CSV export, admin "Pull latest catalog" button (needs step 2b)
 
 **4. Overview page**

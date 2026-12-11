@@ -1,5 +1,6 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, ElementRef, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import {
   Cartesian3,
   CesiumWidget,
@@ -16,7 +17,7 @@ import {
 import { MatDialog } from '@angular/material/dialog';
 import { OrbitGroup, OrbitObject } from '../../models/orbit.model';
 import { CatalogService } from '../../services/catalog.service';
-import { CategorizeData, CategorizeDialog } from './categorize-dialog';
+import { CategorizeData, CategorizeDialog, CategorizeResult } from './categorize-dialog';
 
 /** Where an object's elements came from: CelesTrak's GP groups, shown on the selected object's card. */
 const SOURCES: Record<OrbitGroup, string> = {
@@ -40,6 +41,10 @@ const NOT_TRASH = Color.fromCssColorString('#34e0a1');
 const UNKNOWN = Color.fromCssColorString('#c9b8ff');
 // ~19k points, most of them in low orbit: small and see-through, so the globe and coastlines show through the swarm
 const POINT_SIZE = 3;
+/** The selected object stands out from the swarm. */
+const SELECTED_SIZE = 10;
+/** How far above a focused object the camera stops, in meters. */
+const FOCUS_HEIGHT_M = 6_000_000;
 const POINT_ALPHA = 0.55;
 const GLOBE = Color.fromCssColorString('#060c1a');
 const GRID = Color.fromCssColorString('#4cc9f0');
@@ -119,6 +124,9 @@ const isStarlink = (o: OrbitObject) => o.name.startsWith('STARLINK');
         <button type="button" class="btn ghost" (click)="categorize(object.noradId)">Categorize this object</button>
       } @else {
         <h2>Selected object</h2>
+        @if (focusNote()) {
+          <p class="dim">{{ focusNote() }}</p>
+        }
         <p class="dim">Click an object on the globe to see its details, or pick one from the catalog or enter an orbit.</p>
         <button type="button" class="btn ghost" (click)="categorize()">Categorize an object</button>
       }
@@ -261,6 +269,10 @@ export class Globe {
   private readonly catalog = inject(CatalogService);
   private readonly http = inject(HttpClient);
   private readonly dialog = inject(MatDialog);
+  /** ?norad= from the Data page's Globe button: select that object and fly to it once positions arrive. */
+  private focusId = Number(inject(ActivatedRoute).snapshot.queryParamMap.get('norad')) || null;
+  protected readonly focusNote = signal('');
+  private flyTo?: (position: Cartesian3) => void;
   private readonly viewport = viewChild.required<ElementRef<HTMLElement>>('viewport');
 
   protected readonly kesslerTip =
@@ -339,8 +351,24 @@ export class Globe {
       const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
       let idleSince = Infinity;
       let interacting = false;
+      // Holds the spin after flying to a focused object, until the user moves the camera themselves
+      let held = this.focusId !== null;
       const pause = () => {
         idleSince = performance.now();
+        held = false;
+      };
+      this.flyTo = (position) => {
+        held = true;
+        const destination = Cartesian3.multiplyByScalar(
+          Cartesian3.normalize(position, new Cartesian3()),
+          Cartesian3.magnitude(position) + FOCUS_HEIGHT_M,
+          new Cartesian3(),
+        );
+        if (reduceMotion) {
+          widget.camera.setView({ destination });
+        } else {
+          widget.camera.flyTo({ destination, duration: 2, easingFunction: EasingFunction.CUBIC_IN_OUT });
+        }
       };
       const { LEFT_DOWN, RIGHT_DOWN, MIDDLE_DOWN, PINCH_START, LEFT_UP, RIGHT_UP, MIDDLE_UP, PINCH_END, WHEEL } =
         ScreenSpaceEventType;
@@ -360,6 +388,17 @@ export class Globe {
 
       if (reduceMotion) {
         widget.camera.setView({ destination: HOME_VIEW });
+      } else if (this.focusId !== null) {
+        // Skip the usual fly-in: the camera flies to the focused object once it has a position
+        widget.camera.setView({ destination: HOME_VIEW });
+        let last = performance.now();
+        widget.scene.preRender.addEventListener(() => {
+          const now = performance.now();
+          if (!held && !interacting && now - idleSince > IDLE_MS) {
+            widget.camera.rotate(Cartesian3.UNIT_Z, -SPIN_RAD_PER_MS * (now - last));
+          }
+          last = now;
+        });
       } else {
         widget.camera.setView({ destination: START_VIEW });
         widget.camera.flyTo({
@@ -372,7 +411,7 @@ export class Globe {
         let last = performance.now();
         widget.scene.preRender.addEventListener(() => {
           const now = performance.now();
-          if (!interacting && now - idleSince > IDLE_MS) {
+          if (!held && !interacting && now - idleSince > IDLE_MS) {
             widget.camera.rotate(Cartesian3.UNIT_Z, -SPIN_RAD_PER_MS * (now - last));
           }
           last = now;
@@ -389,6 +428,10 @@ export class Globe {
           this.status.set(objects.length ? 'ready' : 'empty');
           this.points = objects.map((object) => collection.add({ id: object, pixelSize: POINT_SIZE, show: false }));
           this.restyle();
+          if (this.focusId !== null && !objects.some((o) => o.noradId === this.focusId)) {
+            this.focusNote.set(`Object ${this.focusId} has no position on the globe.`);
+            this.focusId = null;
+          }
           worker.postMessage({ elements: objects.map((o) => o.elements), time: Date.now() });
           timer = setInterval(() => worker.postMessage({ time: Date.now() }), REFRESH_MS);
         },
@@ -409,8 +452,9 @@ export class Globe {
       });
     });
 
-    // Layers and Kessler mode only change colors and visibility; positions stay put.
+    // Layers, Kessler mode and the selection only change colors, sizes and visibility; positions stay put.
     effect(() => {
+      this.selected();
       this.shown();
       this.starlink();
       this.kessler();
@@ -429,11 +473,20 @@ export class Globe {
   }
 
   protected categorize(noradId?: number) {
-    this.dialog.open<CategorizeDialog, CategorizeData>(CategorizeDialog, {
-      data: { noradId },
-      width: '880px',
-      maxWidth: 'calc(100vw - 32px)',
-    });
+    this.dialog
+      .open<CategorizeDialog, CategorizeData, CategorizeResult>(CategorizeDialog, {
+        data: { noradId },
+        width: '880px',
+        maxWidth: 'calc(100vw - 32px)',
+      })
+      .afterClosed()
+      .subscribe((result) => {
+        if (result) {
+          this.focusId = result.showOnGlobe;
+          this.focusNote.set('');
+          this.focus();
+        }
+      });
   }
 
   protected source(group: OrbitGroup) {
@@ -449,6 +502,23 @@ export class Globe {
       }
     });
     this.restyle(positions);
+    this.focus();
+  }
+
+  /** On the first positions after opening with ?norad=, selects that object and flies the camera to it. */
+  private focus() {
+    // No positions yet: the first place() call will run this again
+    if (this.focusId === null || this.placed.length === 0) {
+      return;
+    }
+    const index = this.points.findIndex((point) => (point.id as OrbitObject).noradId === this.focusId);
+    this.focusId = null;
+    if (index === -1 || this.placed[index] !== 1) {
+      this.focusNote.set("That object couldn't be placed on the globe right now.");
+      return;
+    }
+    this.selected.set(this.points[index].id);
+    this.flyTo?.(this.points[index].position);
   }
 
   private restyle(positions?: Float64Array) {
@@ -458,12 +528,18 @@ export class Globe {
     const shown = this.shown();
     const starlink = this.starlink();
     const kessler = this.kessler();
+    const selected = this.selected();
     this.points.forEach((point, i) => {
       const object: OrbitObject = point.id;
       const verdict = verdictOf(object);
       const color = verdict === 'unknown' ? UNKNOWN : verdict === 'trash' ? TRASH : NOT_TRASH;
-      point.color = color.withAlpha(kessler && verdict !== 'trash' ? 0.08 : POINT_ALPHA);
-      point.show = this.placed[i] === 1 && shown.has(verdict) && (starlink || !isStarlink(object));
+      const isSelected = object === selected;
+      point.color = isSelected ? color : color.withAlpha(kessler && verdict !== 'trash' ? 0.08 : POINT_ALPHA);
+      point.pixelSize = isSelected ? SELECTED_SIZE : POINT_SIZE;
+      point.outlineColor = Color.WHITE;
+      point.outlineWidth = isSelected ? 2 : 0;
+      // The selected object stays visible even if its layer is switched off
+      point.show = this.placed[i] === 1 && (isSelected || (shown.has(verdict) && (starlink || !isStarlink(object))));
     });
   }
 }

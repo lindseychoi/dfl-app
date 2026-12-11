@@ -1,12 +1,15 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
+import { MatDialog } from '@angular/material/dialog';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AgGridAngular } from 'ag-grid-angular';
 import {
   AllCommunityModule,
   ColDef,
   GridApi,
+  CellKeyDownEvent,
+  FullWidthCellKeyDownEvent,
   GridReadyEvent,
   IRowNode,
   ModuleRegistry,
@@ -17,6 +20,7 @@ import { map } from 'rxjs';
 import { CatalogRow } from '../../models/catalog.model';
 import { AuthService } from '../../services/auth.service';
 import { CatalogService } from '../../services/catalog.service';
+import { CategorizeData, CategorizeDialog, CategorizeResult } from '../globe/categorize-dialog';
 
 ModuleRegistry.registerModules([AllCommunityModule]);
 
@@ -74,6 +78,7 @@ const THEME = themeQuartz.withPart(colorSchemeDark).withParams({
       <div>
         <span class="eyebrow">Satellite catalog</span>
         <h1>Every object in orbit: what the catalog says, and what the model says</h1>
+        <p class="dim hint">Click a row, or press Enter on it, to categorize that object or find it on the globe.</p>
       </div>
       @if (auth.isAdmin()) {
         <button type="button" class="btn ghost" disabled>Pull latest catalog</button>
@@ -127,6 +132,8 @@ const THEME = themeQuartz.withPart(colorSchemeDark).withParams({
         [isExternalFilterPresent]="isFiltered"
         [doesExternalFilterPass]="passesFilter"
         (gridReady)="onGridReady($event)"
+        (rowClicked)="categorize($event.data)"
+        (cellKeyDown)="onCellKey($event)"
       />
     }
   `,
@@ -174,6 +181,13 @@ const THEME = themeQuartz.withPart(colorSchemeDark).withParams({
       flex: 1;
       min-height: 560px;
     }
+    .hint {
+      margin: 6px 0 0;
+    }
+    /* Every row opens the Categorize dialog */
+    :host ::ng-deep .ag-row {
+      cursor: pointer;
+    }
     /* Grid cells are rendered by AG Grid, outside this component's style scope. */
     :host ::ng-deep .mono {
       font-family: var(--mono);
@@ -199,6 +213,7 @@ export class Data {
   private readonly catalog = inject(CatalogService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  private readonly dialog = inject(MatDialog);
 
   protected readonly theme = THEME;
   /** undefined while loading */
@@ -300,6 +315,33 @@ export class Data {
   protected onGridReady({ api }: GridReadyEvent<CatalogRow>) {
     this.api = api;
     api.onFilterChanged();
+  }
+
+  /** Opens the Categorize dialog filled in with the row's orbit and catalog answer. The row has every field it needs. */
+  protected categorize(row: CatalogRow | undefined) {
+    if (!row) {
+      return;
+    }
+    this.dialog
+      .open<CategorizeDialog, CategorizeData, CategorizeResult>(CategorizeDialog, {
+        data: { row },
+        width: '880px',
+        maxWidth: 'calc(100vw - 32px)',
+      })
+      .afterClosed()
+      .subscribe((result) => {
+        // "Show on globe": the Categorize page selects the object and flies to it
+        if (result) {
+          this.router.navigate(['/categorize'], { queryParams: { norad: result.showOnGlobe } });
+        }
+      });
+  }
+
+  /** Enter on a focused cell opens the dialog too, so the grid works from the keyboard. */
+  protected onCellKey(event: CellKeyDownEvent<CatalogRow> | FullWidthCellKeyDownEvent<CatalogRow>) {
+    if ((event.event as KeyboardEvent | undefined)?.key === 'Enter') {
+      this.categorize(event.data);
+    }
   }
 
   protected select(filter: Filter) {
