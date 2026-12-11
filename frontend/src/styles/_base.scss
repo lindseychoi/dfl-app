@@ -116,6 +116,19 @@ h3 {
   }
 }
 
+/* Page changes cross-fade (withViewTransitions in app.config.ts). Only the page area fades; the sidebar stays put. */
+main.page {
+  view-transition-name: page;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+::view-transition-old(page),
+::view-transition-new(page) {
+  animation-duration: 200ms;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -123,5 +136,10 @@ h3 {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 }

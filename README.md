@@ -91,7 +91,7 @@ plan.md              Design decisions and the build checklist
 - **Any logged-in call:** `authInterceptor` adds the token → the `authenticate` middleware checks it → the route. A 401 anywhere except `/auth` logs the user out.
 - **Categorize:** `CategorizeDialog.submit()` → `POST /ml/predict` → `ml.controller` checks the four fields → `ml.service` calls Flask with the API key → the forest's verdict and confidence come back the same way.
 - **Scoring:** `make score` (and the end of `make seed`) → `scoring.service.ts` finds in-orbit objects the loaded model hasn't scored → `POST /predict/batch`, 1,000 at a time → `prediction` and `disagrees` written onto each object → the list cache is cleared.
-- **Globe:** `CatalogService.orbits()` → one point per object → the elements go to `orbit.worker.ts`, which sends back positions every 5 seconds → `restyle()` applies the layer toggles, Kessler mode and colors.
+- **Globe:** `CatalogService.orbits()` → one point per object → the elements go to `orbit.worker.ts`, which sends back positions every 5 seconds → `restyle()` applies the layer toggles and colors.
 
 ### Before you change code
 
@@ -166,6 +166,10 @@ All routes are under `/api/v1`.
 | GET | `/objects/orbits` | Logged in; objects with CelesTrak GP elements for the Globe (empty until the first pull) |
 | GET | `/objects/:noradId` | Logged in; everything stored for one object |
 | GET | `/summary` | Logged in; Overview counts (labels, types, orbit regimes, latest snapshot) |
+| GET | `/admin/users` | Admin; every account (email, role, when added), never passwords |
+| POST | `/admin/users` | Admin; `{ email, password, role }`, password at least 8 characters, hashed with bcrypt |
+| PUT | `/admin/users/:id/password` | Admin; `{ password }`, sets a new one |
+| DELETE | `/admin/users/:id` | Admin; refuses your own account and the last admin |
 
 The ML service itself has `GET /health` (public) and `POST /predict` (needs the API key) on http://localhost:8000. Its errors come back as `{ "detail": ... }`, which the API turns into its own error format.
 

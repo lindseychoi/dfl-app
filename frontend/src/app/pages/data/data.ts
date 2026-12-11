@@ -20,6 +20,7 @@ import { map } from 'rxjs';
 import { CatalogRow } from '../../models/catalog.model';
 import { AuthService } from '../../services/auth.service';
 import { CatalogService } from '../../services/catalog.service';
+import { TERMS } from '../../models/glossary';
 import { CategorizeData, CategorizeDialog, CategorizeResult } from '../globe/categorize-dialog';
 
 ModuleRegistry.registerModules([AllCommunityModule]);
@@ -237,7 +238,7 @@ export class Data {
     {
       field: 'noradId',
       headerName: 'Catalog #',
-      headerTooltip: 'NORAD catalog number: the ID every tracked object gets, in the order they were cataloged',
+      headerTooltip: TERMS.catalogNumber.definition,
       width: 110,
       sort: 'asc',
       cellClass: 'mono',
@@ -246,7 +247,7 @@ export class Data {
     {
       field: 'label',
       headerName: 'Catalog says',
-      headerTooltip: 'Worked out from the catalog\'s type and status: debris, rocket bodies and dead satellites are trash',
+      headerTooltip: TERMS.trash.definition,
       width: 130,
       valueFormatter: (p) => (p.value === null ? 'Unknown' : LABELS[p.value as keyof typeof LABELS]),
       cellClass: (p) => `verdict-${p.value ?? 'unknown'}`,
@@ -256,26 +257,26 @@ export class Data {
     {
       field: 'opsStatus',
       headerName: 'Status',
-      headerTooltip: 'Whether a satellite still works, as the catalog records it. Blank means never recorded.',
+      headerTooltip: TERMS.status.definition,
       width: 160,
       valueFormatter: (p) => (p.value === null ? '—' : (STATUSES[p.value] ?? p.value)),
     },
     // The model's four inputs (plan.md §4), next to the answer they predict
-    { field: 'perigee', headerName: 'Perigee km', headerTooltip: 'Lowest point of the orbit, above the surface', width: 120, cellClass: 'mono', valueFormatter: number(0) },
-    { field: 'apogee', headerName: 'Apogee km', headerTooltip: 'Highest point of the orbit, above the surface', width: 120, cellClass: 'mono', valueFormatter: number(0) },
-    { field: 'inclination', headerName: 'Inclination °', headerTooltip: 'Tilt of the orbit against the equator. Around 98° is sun-synchronous.', width: 130, cellClass: 'mono', valueFormatter: number(1) },
-    { field: 'period', headerName: 'Period min', headerTooltip: 'Minutes to go around once', width: 120, cellClass: 'mono', valueFormatter: number(1) },
+    { field: 'perigee', headerName: 'Perigee km', headerTooltip: TERMS.perigee.definition, width: 120, cellClass: 'mono', valueFormatter: number(0) },
+    { field: 'apogee', headerName: 'Apogee km', headerTooltip: TERMS.apogee.definition, width: 120, cellClass: 'mono', valueFormatter: number(0) },
+    { field: 'inclination', headerName: 'Inclination °', headerTooltip: TERMS.inclination.definition, width: 130, cellClass: 'mono', valueFormatter: number(1) },
+    { field: 'period', headerName: 'Period min', headerTooltip: TERMS.period.definition, width: 120, cellClass: 'mono', valueFormatter: number(1) },
     { field: 'name', headerName: 'Name', flex: 2, minWidth: 200, getQuickFilterText: searched },
     { field: 'launchDate', headerName: 'Launched', width: 120, cellClass: 'mono', valueFormatter: (p) => p.value?.slice(0, 10) ?? '—' },
     {
       field: 'objectId',
       headerName: 'Launch ID',
-      headerTooltip: 'International designator: launch year, launch number, piece letter. Every piece of one launch or breakup shares the first part.',
+      headerTooltip: TERMS.launchId.definition,
       width: 120,
       cellClass: 'mono',
       getQuickFilterText: searched,
     },
-    { field: 'regime', headerName: 'Orbit', headerTooltip: 'LEO low, MEO medium, GEO geostationary, HEO elliptical', width: 90, valueFormatter: (p) => p.value ?? '—' },
+    { field: 'regime', headerName: 'Orbit', headerTooltip: 'LEO low, MEO medium, GEO geostationary, HEO elliptical. Definitions under Terms on Findings.', width: 90, valueFormatter: (p) => p.value ?? '—' },
     {
       colId: 'model',
       headerName: 'Model says',
@@ -289,7 +290,7 @@ export class Data {
     {
       colId: 'confidence',
       headerName: 'Confidence',
-      headerTooltip: 'How many of the model\'s decision trees voted for its answer. A vote share, not a guarantee.',
+      headerTooltip: TERMS.confidence.definition,
       width: 100,
       hide: !this.hasModel(),
       cellClass: 'mono',

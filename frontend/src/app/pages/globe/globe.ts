@@ -30,10 +30,13 @@ const SOURCES: Record<OrbitGroup, string> = {
 
 /** The layers: one per verdict, the same split as the point colors. */
 type Verdict = 'trash' | 'not_trash' | 'unknown';
-const LAYERS: { id: Verdict; name: string }[] = [
+/** Every object is in exactly one layer: Starlink on its own (it's over half the dots), everything else by verdict. */
+type Layer = Verdict | 'starlink';
+const LAYERS: { id: Layer; name: string }[] = [
   { id: 'trash', name: 'Trash' },
   { id: 'not_trash', name: 'Not trash' },
   { id: 'unknown', name: 'Unknown' },
+  { id: 'starlink', name: 'Starlink' },
 ];
 // The same colors as the --trash, --ok and --violet-light tokens; Cesium needs them as values.
 const TRASH = Color.fromCssColorString('#ff4d6d');
@@ -45,6 +48,12 @@ const POINT_SIZE = 3;
 const SELECTED_SIZE = 10;
 /** How far above a focused object the camera stops, in meters. */
 const FOCUS_HEIGHT_M = 6_000_000;
+/** Dots created per animation frame, so building ~19k of them never blocks a frame for long. */
+const POINTS_PER_FRAME = 2_000;
+/** Matches the loading card's CSS fade-out. */
+const CARD_FADE_MS = 300;
+/** How long the loading card's number takes to count up. */
+const COUNT_UP_MS = 800;
 const POINT_ALPHA = 0.55;
 const GLOBE = Color.fromCssColorString('#060c1a');
 const GRID = Color.fromCssColorString('#4cc9f0');
@@ -71,15 +80,23 @@ const verdictOf = (o: OrbitObject): Verdict => {
   return trash === null ? 'unknown' : trash ? 'trash' : 'not_trash';
 };
 
-/** Starlink is over half the points and hides everything under it, so it gets its own toggle. */
+/** Starlink is its own layer, whatever its verdict; its dots still take their verdict's color. */
+const layerOf = (o: OrbitObject): Layer => (isStarlink(o) ? 'starlink' : verdictOf(o));
+
+/** Starlink is over half the points and hides everything under it, so it gets its own layer. */
 const isStarlink = (o: OrbitObject) => o.name.startsWith('STARLINK');
 
 /** The 3D globe (or the altitude × inclination chart), with layer controls and the selected object. */
 @Component({
   selector: 'app-globe',
   template: `
-    <div class="viewport" #viewport>
-      @if (status() !== 'ready') {
+    <div class="viewport" #viewport [class.ready]="canvasReady()">
+      @if (cardText(); as text) {
+        <div class="panel loading" role="status" [class.leaving]="cardLeaving()">
+          <span class="spinner" aria-hidden="true"></span>
+          <span>{{ text }}</span>
+        </div>
+      } @else if (status() !== 'ready') {
         <p class="status" [class.error]="status() === 'error'">{{ statusText() }}</p>
       }
     </div>
@@ -93,19 +110,6 @@ const isStarlink = (o: OrbitObject) => o.name.startsWith('STARLINK');
           <span class="dim count">{{ layer.count.toLocaleString() }}</span>
         </label>
       }
-      <label class="layer">
-        <input type="checkbox" [checked]="starlink()" (change)="starlink.set(!starlink())" />
-        Starlink <span class="dim count">{{ starlinkCount().toLocaleString() }}</span>
-      </label>
-      <label class="layer">
-        <input type="checkbox" [checked]="kessler()" (change)="kessler.set(!kessler())" />
-        <span class="tip" tabindex="0" [attr.data-tip]="kesslerTip">Kessler mode</span>
-        <span class="dim">(fade all but trash)</span>
-      </label>
-      <p class="dim note">
-        The red clusters are debris from China's 2007 Fengyun-1C anti-satellite test and the 2009 collision between
-        Iridium 33 and Cosmos 2251.
-      </p>
     </section>
 
     <section class="panel selected">
@@ -161,9 +165,48 @@ const isStarlink = (o: OrbitObject) => o.name.startsWith('STARLINK');
       width: 100%;
       height: 100%;
     }
+    /* The globe stays hidden behind the loading card, then fades in once its dots are placed */
+    .viewport ::ng-deep .cesium-widget {
+      opacity: 0;
+      transition: opacity 600ms ease-out;
+    }
+    .viewport.ready ::ng-deep .cesium-widget {
+      opacity: 1;
+    }
     /* Hidden while the globe uses no third-party map data. Show it again if any imagery needs attribution. */
     .viewport ::ng-deep .cesium-widget-credits {
       display: none;
+    }
+    .loading {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      min-width: 220px;
+      padding: 20px 28px;
+      transform: translate(-50%, -50%);
+      color: var(--text-muted);
+      font-size: 13px;
+      /* Equal-width digits, so the counting number doesn't make the text wobble */
+      font-variant-numeric: tabular-nums;
+      pointer-events: none;
+      transition: opacity 300ms ease-out;
+    }
+    .loading.leaving {
+      opacity: 0;
+    }
+    /* A CSS rotation runs off the main thread, so it keeps turning while the orbit data is read */
+    .spinner {
+      width: 30px;
+      height: 30px;
+      border: 2px solid var(--line-strong);
+      border-top-color: var(--cyan);
+      border-radius: 50%;
+      animation: spin 0.9s linear infinite;
     }
     .status {
       position: absolute;
@@ -223,13 +266,12 @@ const isStarlink = (o: OrbitObject) => o.name.startsWith('STARLINK');
     .swatch.not_trash {
       background: var(--ok);
     }
+    .swatch.starlink {
+      box-sizing: border-box;
+      border: 2px solid var(--ok);
+    }
     .swatch.unknown {
       background: var(--violet-light);
-    }
-    .note {
-      margin: 0;
-      font-size: 12px;
-      line-height: 1.5;
     }
     dl {
       display: grid;
@@ -273,22 +315,44 @@ export class Globe {
   private focusId = Number(inject(ActivatedRoute).snapshot.queryParamMap.get('norad')) || null;
   protected readonly focusNote = signal('');
   private flyTo?: (position: Cartesian3) => void;
+  /** Each object's dot, for restyling just the old and new selection instead of every dot. */
+  private readonly pointOf = new Map<OrbitObject, PointPrimitive>();
+  /** The object currently drawn large with a ring. */
+  private styledSelected: OrbitObject | null = null;
+  private readonly reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   private readonly viewport = viewChild.required<ElementRef<HTMLElement>>('viewport');
 
-  protected readonly kesslerTip =
-    'Kessler syndrome: once enough debris is up there, collisions make more debris, which causes more collisions. This mode shows only the trash.';
-  protected readonly kessler = signal(false);
   protected readonly shown = signal(new Set(LAYERS.map((l) => l.id)));
-  protected readonly starlink = signal(true);
   protected readonly selected = signal<OrbitObject | null>(null);
   protected readonly objects = signal<OrbitObject[]>([]);
   protected readonly status = signal<'loading' | 'ready' | 'empty' | 'error'>('loading');
   protected readonly error = signal('');
 
   protected readonly layers = computed(() =>
-    LAYERS.map((l) => ({ ...l, count: this.objects().filter((o) => verdictOf(o) === l.id).length })),
+    LAYERS.map((l) => ({ ...l, count: this.objects().filter((o) => layerOf(o) === l.id).length })),
   );
-  protected readonly starlinkCount = computed(() => this.objects().filter(isStarlink).length);
+  /** True once the first positions are on the globe: until then the spinner shows. */
+  private readonly positioned = signal(false);
+  protected readonly loadingText = computed(() => {
+    if (this.status() === 'loading') {
+      return 'Loading positions…';
+    }
+    if (this.status() === 'ready' && !this.positioned()) {
+      return `Placing ${this.placingCount().toLocaleString()} objects…`;
+    }
+    return '';
+  });
+  /** The number on the loading card, counted up from 0 when placing starts. A smooth display, not live progress. */
+  private readonly placingCount = signal(0);
+  /** What the loading card shows. It outlives loadingText by the fade-out, so the card fades instead of vanishing. */
+  protected readonly cardText = signal('');
+  /** Shows the globe: once its dots are placed, or straight away if there's nothing to load. */
+  protected readonly canvasReady = computed(
+    () => this.positioned() || this.status() === 'empty' || this.status() === 'error',
+  );
+  /** Flies in from far out. Waits for the first positions, so the flight starts as the globe fades in. */
+  private arrive?: () => void;
+  protected readonly cardLeaving = signal(false);
   protected readonly statusText = computed(
     () =>
       ({
@@ -302,6 +366,7 @@ export class Globe {
   private points: PointPrimitive[] = [];
   /** 1 where the latest positions placed the point, 0 where SGP4 failed. */
   private placed = new Uint8Array();
+
 
   constructor() {
     const destroyRef = inject(DestroyRef);
@@ -348,7 +413,7 @@ export class Globe {
       }, ScreenSpaceEventType.LEFT_CLICK);
 
       // Fly in from far out, then spin slowly. Any drag, zoom or pinch pauses the spin until the user is idle again.
-      const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const reduceMotion = this.reduceMotion;
       let idleSince = Infinity;
       let interacting = false;
       // Holds the spin after flying to a focused object, until the user moves the camera themselves
@@ -386,21 +451,13 @@ export class Globe {
       }
       input.setInputAction(pause, WHEEL);
 
-      if (reduceMotion) {
-        widget.camera.setView({ destination: HOME_VIEW });
-      } else if (this.focusId !== null) {
-        // Skip the usual fly-in: the camera flies to the focused object once it has a position
-        widget.camera.setView({ destination: HOME_VIEW });
-        let last = performance.now();
-        widget.scene.preRender.addEventListener(() => {
-          const now = performance.now();
-          if (!held && !interacting && now - idleSince > IDLE_MS) {
-            widget.camera.rotate(Cartesian3.UNIT_Z, -SPIN_RAD_PER_MS * (now - last));
-          }
-          last = now;
-        });
-      } else {
-        widget.camera.setView({ destination: START_VIEW });
+      // The canvas is hidden until the first positions are placed (canvasReady), so the camera waits far out and
+      // arrive() flies in as the globe fades in. Opening on an object (?norad=) flies to it instead (focus()).
+      widget.camera.setView({ destination: reduceMotion || this.focusId !== null ? HOME_VIEW : START_VIEW });
+      this.arrive = () => {
+        if (reduceMotion) {
+          return;
+        }
         widget.camera.flyTo({
           destination: HOME_VIEW,
           duration: 2.5,
@@ -408,6 +465,9 @@ export class Globe {
           complete: () => (idleSince = performance.now() - IDLE_MS),
           cancel: pause,
         });
+      };
+      if (!reduceMotion) {
+        // The slow spin: only once the camera has settled, the user is idle, and nothing is holding it
         let last = performance.now();
         widget.scene.preRender.addEventListener(() => {
           const now = performance.now();
@@ -421,28 +481,56 @@ export class Globe {
       const worker = new Worker(new URL('./orbit.worker', import.meta.url), { type: 'module' });
       worker.onmessage = ({ data }: MessageEvent<Float64Array>) => this.place(data);
       let timer: ReturnType<typeof setInterval> | undefined;
+      let destroyed = false;
+
+      /** Creates the dots a batch per frame, then starts the position updates. */
+      const buildPoints = (objects: OrbitObject[]) => {
+        let next = 0;
+        const step = () => {
+          if (destroyed) {
+            return;
+          }
+          const end = Math.min(next + POINTS_PER_FRAME, objects.length);
+          for (; next < end; next++) {
+            const point = collection.add({ id: objects[next], pixelSize: POINT_SIZE, show: false });
+            this.points.push(point);
+            this.pointOf.set(objects[next], point);
+          }
+          if (next < objects.length) {
+            requestAnimationFrame(step);
+            return;
+          }
+          this.restyle();
+          worker.postMessage({ elements: objects.map((o) => o.elements), time: Date.now() });
+          timer = setInterval(() => worker.postMessage({ time: Date.now() }), REFRESH_MS);
+        };
+        requestAnimationFrame(step);
+      };
 
       const subscription = this.catalog.orbits().subscribe({
         next: (objects) => {
           this.objects.set(objects);
           this.status.set(objects.length ? 'ready' : 'empty');
-          this.points = objects.map((object) => collection.add({ id: object, pixelSize: POINT_SIZE, show: false }));
-          this.restyle();
+          this.countUp(objects.length);
+          if (!objects.length) {
+            this.arrive?.();
+          }
           if (this.focusId !== null && !objects.some((o) => o.noradId === this.focusId)) {
             this.focusNote.set(`Object ${this.focusId} has no position on the globe.`);
             this.focusId = null;
           }
-          worker.postMessage({ elements: objects.map((o) => o.elements), time: Date.now() });
-          timer = setInterval(() => worker.postMessage({ time: Date.now() }), REFRESH_MS);
+          buildPoints(objects);
         },
         error: (error: HttpErrorResponse) => {
           // Until the backend route exists, a 404 just means there's nothing to show yet.
           this.status.set(error.status === 404 ? 'empty' : 'error');
           this.error.set(error.error?.message ?? error.message);
+          this.arrive?.();
         },
       });
 
       destroyRef.onDestroy(() => {
+        destroyed = true;
         coastlineRequest.unsubscribe();
         subscription.unsubscribe();
         clearInterval(timer);
@@ -452,17 +540,29 @@ export class Globe {
       });
     });
 
-    // Layers, Kessler mode and the selection only change colors, sizes and visibility; positions stay put.
+    // The loading card: shown while loading, then faded out rather than removed in one frame
+    let cardTimer: ReturnType<typeof setTimeout> | undefined;
+    effect(() => {
+      const text = this.loadingText();
+      clearTimeout(cardTimer);
+      if (text) {
+        this.cardText.set(text);
+        this.cardLeaving.set(false);
+      } else if (this.cardText()) {
+        this.cardLeaving.set(true);
+        cardTimer = setTimeout(() => this.cardText.set(''), this.reduceMotion ? 0 : CARD_FADE_MS);
+      }
+    });
+
+    // Layers and the selection only change colors, sizes and visibility; positions stay put.
     effect(() => {
       this.selected();
       this.shown();
-      this.starlink();
-      this.kessler();
       this.restyle();
     });
   }
 
-  protected toggle(layer: Verdict) {
+  protected toggle(layer: Layer) {
     this.shown.update((shown) => {
       const next = new Set(shown);
       if (!next.delete(layer)) {
@@ -493,6 +593,23 @@ export class Globe {
     return SOURCES[group] ?? group;
   }
 
+  /** Counts the loading card's number up to `total` over ~0.8 s, easing out. Only text changes, so it's cheap. */
+  private countUp(total: number) {
+    if (this.reduceMotion) {
+      this.placingCount.set(total);
+      return;
+    }
+    const start = performance.now();
+    const step = () => {
+      const t = Math.min((performance.now() - start) / COUNT_UP_MS, 1);
+      this.placingCount.set(Math.round(total * (1 - (1 - t) ** 3)));
+      if (t < 1 && !this.positioned()) {
+        requestAnimationFrame(step);
+      }
+    };
+    requestAnimationFrame(step);
+  }
+
   /** Moves each point to its new position. NaN means SGP4 couldn't place it, so it stays hidden. */
   private place(positions: Float64Array) {
     this.points.forEach((point, i) => {
@@ -502,23 +619,32 @@ export class Globe {
       }
     });
     this.restyle(positions);
+    if (!this.positioned()) {
+      // First positions: the canvas fades in (CSS, .viewport.ready) and the camera flies in as it does
+      this.positioned.set(true);
+      if (!this.focus()) {
+        this.arrive?.();
+      }
+      return;
+    }
     this.focus();
   }
 
-  /** On the first positions after opening with ?norad=, selects that object and flies the camera to it. */
-  private focus() {
+  /** Selects the object in focusId (?norad= or the dialog's Show on globe) and flies the camera to it. Returns whether it flew. */
+  private focus(): boolean {
     // No positions yet: the first place() call will run this again
     if (this.focusId === null || this.placed.length === 0) {
-      return;
+      return false;
     }
     const index = this.points.findIndex((point) => (point.id as OrbitObject).noradId === this.focusId);
     this.focusId = null;
     if (index === -1 || this.placed[index] !== 1) {
       this.focusNote.set("That object couldn't be placed on the globe right now.");
-      return;
+      return false;
     }
     this.selected.set(this.points[index].id);
     this.flyTo?.(this.points[index].position);
+    return true;
   }
 
   private restyle(positions?: Float64Array) {
@@ -526,20 +652,27 @@ export class Globe {
       this.placed = Uint8Array.from(this.points, (_, i) => (Number.isNaN(positions[i * 3]) ? 0 : 1));
     }
     const shown = this.shown();
-    const starlink = this.starlink();
-    const kessler = this.kessler();
     const selected = this.selected();
+    // Size and ring change only on the old and new selection; rewriting them on every dot is slow
+    if (selected !== this.styledSelected) {
+      for (const object of [this.styledSelected, selected]) {
+        const point = object && this.pointOf.get(object);
+        if (point) {
+          point.pixelSize = object === selected ? SELECTED_SIZE : POINT_SIZE;
+          point.outlineColor = Color.WHITE;
+          point.outlineWidth = object === selected ? 2 : 0;
+        }
+      }
+      this.styledSelected = selected;
+    }
     this.points.forEach((point, i) => {
       const object: OrbitObject = point.id;
       const verdict = verdictOf(object);
       const color = verdict === 'unknown' ? UNKNOWN : verdict === 'trash' ? TRASH : NOT_TRASH;
       const isSelected = object === selected;
-      point.color = isSelected ? color : color.withAlpha(kessler && verdict !== 'trash' ? 0.08 : POINT_ALPHA);
-      point.pixelSize = isSelected ? SELECTED_SIZE : POINT_SIZE;
-      point.outlineColor = Color.WHITE;
-      point.outlineWidth = isSelected ? 2 : 0;
+      point.color = color.withAlpha(isSelected ? 1 : POINT_ALPHA);
       // The selected object stays visible even if its layer is switched off
-      point.show = this.placed[i] === 1 && (isSelected || (shown.has(verdict) && (starlink || !isStarlink(object))));
+      point.show = this.placed[i] === 1 && (isSelected || shown.has(layerOf(object)));
     });
   }
 }

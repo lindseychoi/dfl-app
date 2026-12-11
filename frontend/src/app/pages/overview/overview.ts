@@ -6,6 +6,7 @@ import { Categorization, ModelReport } from '../../models/ml.model';
 import { AuthService } from '../../services/auth.service';
 import { CatalogService } from '../../services/catalog.service';
 import { MlService } from '../../services/ml.service';
+import { TERMS } from '../../models/glossary';
 
 /** What each orbit regime means (regimeFor in backend/src/app/services/catalog.service.ts). */
 const REGIME_NAMES: Record<Regime, string> = {
@@ -15,10 +16,10 @@ const REGIME_NAMES: Record<Regime, string> = {
   HEO: 'Elliptical (HEO)',
 };
 const REGIME_TIPS: Record<Regime, string> = {
-  LEO: 'Low Earth orbit: the whole orbit below 2,000 km. Home to the ISS, Starlink and most debris.',
-  MEO: 'Medium Earth orbit: between 2,000 km and the GEO region. Mostly navigation satellites (GPS, Galileo).',
-  GEO: 'Geostationary region, about 35,800 km up, including the graveyard orbits just above it.',
-  HEO: 'Highly elliptical: orbits that cross regions, like transfer orbits and Molniya orbits.',
+  LEO: TERMS.leo.definition,
+  MEO: TERMS.meo.definition,
+  GEO: TERMS.geo.definition,
+  HEO: TERMS.heo.definition,
 };
 
 /** The first page after login: catalog and model summary. Tiles link to the matching Data view. */
@@ -259,8 +260,7 @@ export class Overview {
   protected readonly summary = signal<CatalogSummary | null>(null);
   protected readonly error = signal('');
   protected readonly report = signal<ModelReport | null>(null);
-  protected readonly accuracyTip =
-    'Balanced accuracy, cross-validated: the average of how much real trash the model catches and how many working objects it gets right, over 5 rounds of training on some launches and testing on others.';
+  protected readonly accuracyTip = `${TERMS.balancedAccuracy.definition} ${TERMS.crossValidation.definition}`;
   protected readonly reportError = signal(false);
   protected readonly recent = signal<Categorization[] | null>(null);
   protected readonly recentError = signal(false);

@@ -7,6 +7,7 @@ import { CatalogRow, Label, hasPosition } from '../../models/catalog.model';
 import { Verdict } from '../../models/ml.model';
 import { CatalogService } from '../../services/catalog.service';
 import { MlService } from '../../services/ml.service';
+import { TERMS } from '../../models/glossary';
 
 /**
  * What opens the dialog prefilled: a catalog row the caller already has (the Data grid), or just a NORAD ID to
@@ -311,13 +312,12 @@ export class CategorizeDialog {
     const row = this.picked();
     return row !== null && hasPosition(row);
   });
-  protected readonly confidenceTip =
-    'The model is a forest of decision trees that each vote trash or not trash. This is their average vote for the answer shown. It is a vote share, not a guarantee.';
+  protected readonly confidenceTip = TERMS.confidence.definition;
   protected readonly fields = [
-    { name: 'perigee', label: 'Perigee (km)', tip: 'Lowest point of the orbit, above Earth’s surface.' },
-    { name: 'apogee', label: 'Apogee (km)', tip: 'Highest point of the orbit, above Earth’s surface.' },
-    { name: 'inclination', label: 'Inclination (°)', tip: 'Tilt of the orbit against the equator. Around 98° is sun-synchronous.' },
-    { name: 'period', label: 'Period (min)', tip: 'Time to complete one orbit.' },
+    { name: 'perigee', label: 'Perigee (km)', tip: TERMS.perigee.definition },
+    { name: 'apogee', label: 'Apogee (km)', tip: TERMS.apogee.definition },
+    { name: 'inclination', label: 'Inclination (°)', tip: TERMS.inclination.definition },
+    { name: 'period', label: 'Period (min)', tip: TERMS.period.definition },
   ] as const;
 
   protected readonly form = inject(FormBuilder).nonNullable.group({

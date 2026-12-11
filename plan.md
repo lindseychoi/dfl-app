@@ -6,7 +6,7 @@ A web app that categorizes objects in Earth orbit as **TRASH** or **NOT TRASH** 
 
 | | |
 |---|---|
-| **Done** | Phase 0 styled skeleton · data profiled and documented (`ml/data/README.md`) · step 2a: seed, `/objects*`, `/summary`, backend tests, shared database seeded with positions · Data page (grid, search, filter chips) · Overview tiles · Categorize page: globe, layers, Kessler mode, Categorize dialog (step 6) · step 7: model v1 trained (0.959 balanced accuracy split by launch) and served by Flask, scoring job, real verdicts in the Categorize dialog · training design: Admin page with a v1 fallback (§4) |
+| **Done** | Phase 0 styled skeleton · data profiled and documented (`ml/data/README.md`) · step 2a: seed, `/objects*`, `/summary`, backend tests, shared database seeded with positions · Data page (grid, search, filter chips) · Overview tiles · Categorize page: globe, layers, Categorize dialog (step 6) · step 7: model v1 trained (0.959 balanced accuracy split by launch) and served by Flask, scoring job, real verdicts in the Categorize dialog · training design: Admin page with a v1 fallback (§4) |
 | **Next** | Backend (Forrest): step 2b, the live pull. Model: run the scoring on the shared database (step 7), then the rest of step 8 (Findings, Overview's accuracy tile, `categorizations`). |
 | **Waiting on** | Nothing for the frontend |
 | **Later, as a team** | Confirm v1's default settings (§4, "For the team training session"); training from the Admin page (step 9) |
@@ -472,15 +472,14 @@ Active item: cyan gradient background + 2px cyan left bar. The Data badge shows 
 │ │☑ ● Not trash  16,804   │    scatter     │ Type  Payload·dead   │  │
 │ │☑ ● Unknown         5   │    chart)      │ Conf. 96%            │  │
 │ │☑ Starlink     11,161   │                │ 764×766 km · 98.2°   │  │
-│ │☐ Kessler mode          │                │ ✓ Matches catalog    │  │
-│ │Red clusters: Fengyun-1C│                │[Categorize this][Data]│  │
-│ │& 2009 collision debris │                │                      │  │
+│ │                        │                │ ✓ Matches catalog    │  │
+│ │                        │                │[Categorize this][Data]│  │
 │ └────────────────────────┘                └──────────────────────┘  │
 │ Showing N objects with public CelesTrak elements · as of …          │
 ```
 - **Layers are by verdict** (the same split as the colors), not by CelesTrak GP group: the groups were a download detail, "active" was almost all not trash, and Cosmos 2251 / Iridium 33 are one event. The group still shows on the object card as its source.
-- **Starlink toggle:** Starlink is over half the points; hiding it makes the rest readable.
-- **Kessler mode:** dims everything that isn't trash.
+- **Starlink layer:** Starlink is over half the points; hiding it makes the rest readable. It's its own layer (Dec 10): every Starlink is in it whatever its verdict, colored by verdict, and the other layers leave Starlink out, so the four counts add up to the total.
+- **Kessler mode and the debris note were removed (Dec 10).** The Trash layer already shows trash alone. The note promised "red clusters", but the debris has spread into rings over the years, and only ~2,700 trash objects have public positions, so there were no clusters to see.
 - **Coverage gap:** CelesTrak's GP groups cover the active satellites and 3 debris events, so ~13,600 in-orbit trash objects (most debris, all rocket bodies, dead satellites) have no position. The globe shows ~14% trash against 46% in the catalog. CelesTrak has no bulk file for the rest: its Special Data Request form allows 100 objects per request and 10 requests a day.
 - **Unknowns are approximated** (decided Nov 15): almost none have a public position (5 of 1,492), so `/objects/orbits` adds the 1,447 with all four orbital values as `group: 'approximate'`. Each is placed on an orbit built from its catalog perigee, apogee, inclination and period; the three angles the catalog doesn't have (orbit orientation and position along it) are made up from the NORAD ID, so a dot doesn't move between loads. Computed per request, never stored. A note under the globe says so.
 - **Alt × inclination chart:** every in-orbit object, perigee altitude (log scale) vs. inclination, with labeled clusters (sun-synchronous debris band, GEO belt, navigation MEO).
@@ -574,7 +573,7 @@ Every number on this page comes from `report.json`.
 | A | The verdict carries the joke; everything else is serious | Planned |
 | B | Witty copy only in edge cases (404 "Lost in orbit", empty "Nothing up there", offline "Ground control isn't answering") | Open |
 | C | "Most confidently trash" list in Findings | Done (Nov 29) |
-| D | "Kessler mode" globe toggle (show only trash) | Planned |
+| D | "Kessler mode" globe toggle (show only trash) | Dropped (Dec 10): the Trash layer does the same |
 | E | Small easter egg (loading messages, e.g. "taking out the trash") | Open |
 
 ---
@@ -634,8 +633,8 @@ Built lean: shared CSS classes instead of small components, one file per page, a
 **5. Categorize page (the globe)**
 - [x] Cesium (lazy-loaded), stylized: dark globe, cyan coastline outlines, a very faint lat/long grid, edge glow, transparent background. Coastlines are Natural Earth 1:110m (public domain, 140 KB) in `frontend/public/data/coastlines.json`. No account, token or credits needed (the Cesium logo is hidden).
 - [x] Data wiring: `CatalogService.orbits()`, the `OrbitObject` type, positions computed in a web worker every 5 seconds
-- [x] Points colored by prediction, else catalog label; layer toggles, Kessler mode, click to select
-- [x] Layers by verdict (trash / not trash / unknown) plus a Starlink toggle, instead of by GP group (Nov 15)
+- [x] Points colored by prediction, else catalog label; layer toggles, click to select
+- [x] Layers by verdict (trash / not trash / unknown) plus Starlink as its own layer, instead of by GP group (Nov 15; Starlink became a real layer Dec 10)
 - [x] Unknowns placed approximately from their orbit shape, with a note under the globe (Nov 15)
 - [ ] Coverage note for the missing trash on the page (see the wireframe notes above)
 - [x] Empty and error states ("No positions yet" until the first pull)
@@ -669,6 +668,11 @@ Built lean: shared CSS classes instead of small components, one file per page, a
 - [x] `categorizations` collection (whole team) and Overview's "Recent categorizations" (Nov 29): `/ml/predict` saves every run; `GET /categorizations` lists the newest
 - [ ] Prediction columns on Data and globe colors by prediction: already built, they appear after the scoring run (step 7)
 
+**Admin page: users (Dec 10)**
+- [x] Add a user (email, password, role; making an admin asks first), list accounts, reset a password, delete a user. Server-side admin check on every route (`/admin/users`); passwords only stored as bcrypt hashes; you can't delete yourself or the last admin
+- [ ] A deleted user's login token keeps working until it expires (8 h), because `authenticate` only checks the token, not that the account still exists
+- [ ] No way for users to change their own password yet
+
 **9. Training from the Admin page** (design in §4, "Training design")
 - [ ] Ship `shared/trash-definition.json` with the ML service (it deploys with `ml/` as its root)
 - [ ] Quick training run for the Train button: `ml/training/dataset.py` + the tuned settings, no search; report in the same schema so Findings reads it unchanged
@@ -681,6 +685,8 @@ Built lean: shared CSS classes instead of small components, one file per page, a
 - [ ] On Heroku: time a run and check peak memory against the dyno's 512 MB
 
 **10. Polish:** §7
+- [x] Glossary (Dec 10): a Terms section at the bottom of Findings, grouped (Orbits, The catalog, The model, Scores). Every definition lives in `frontend/src/app/models/glossary.ts`, and the tooltips on Overview, Data, the Categorize dialog and Findings read from it, so they can't drift apart
+- [x] Load times (Dec 10): lazy pages preload after login (`preload-after-login.ts`); the object and orbit lists are cached for the session (`CatalogService`, cleared on logout); pages cross-fade (view transitions, 200 ms); the globe builds its ~19k dots 2,000 per frame behind a loading card, then the whole canvas fades in with CSS and the camera flies in; selection restyles only the old and new dot. Fading each dot's color per frame froze the page, so the fade is the canvas, not the dots (Dec 10)
 
 ---
 

@@ -1,7 +1,5 @@
 import { Routes } from '@angular/router';
 import { adminGuard, authGuard, guestGuard } from './guards/auth.guard';
-import { Admin } from './pages/admin/admin';
-import { Findings } from './pages/findings/findings';
 import { Login } from './pages/login/login';
 import { Overview } from './pages/overview/overview';
 
@@ -13,7 +11,9 @@ export const routes: Routes = [
   { path: 'categorize', loadComponent: () => import('./pages/globe/globe').then((m) => m.Globe), canActivate: [authGuard] },
   // Lazy-loaded so AG Grid only downloads when someone opens the table.
   { path: 'data', loadComponent: () => import('./pages/data/data').then((m) => m.Data), canActivate: [authGuard] },
-  { path: 'findings', component: Findings, canActivate: [authGuard] },
-  { path: 'admin', component: Admin, canActivate: [authGuard, adminGuard] },
+  // Lazy-loaded: the long report page; preloaded after login (preload-after-login.ts)
+  { path: 'findings', loadComponent: () => import('./pages/findings/findings').then((m) => m.Findings), canActivate: [authGuard] },
+  // Lazy-loaded: only admins open it
+  { path: 'admin', loadComponent: () => import('./pages/admin/admin').then((m) => m.Admin), canActivate: [authGuard, adminGuard] },
   { path: '**', redirectTo: '' },
 ];

@@ -1,4 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { TERMS, TERM_GROUPS } from '../../models/glossary';
 import { Component, computed, DOCUMENT, inject, signal } from '@angular/core';
 import { FoldScore, ModelReport, RankedObject, ScoreName, SliceScores } from '../../models/ml.model';
 import { MlService } from '../../services/ml.service';
@@ -40,6 +41,7 @@ const SECTIONS = [
   { id: 'mistakes', label: 'Mistakes' },
   { id: 'unknowns', label: 'Unknowns' },
   { id: 'method', label: 'Method' },
+  { id: 'terms', label: 'Terms' },
 ];
 
 /** Rates print as percentages; AUCs and the Brier score as decimals, the way they're usually reported. */
@@ -562,6 +564,24 @@ interface CheckRow {
         </section>
       </div>
 
+      <section id="terms" class="panel" tabindex="-1">
+        <h2>Terms</h2>
+        <p class="dim intro">Plain definitions for the words on this page and around the app.</p>
+        <div class="terms">
+          @for (group of termGroups; track group.name) {
+            <div>
+              <h3>{{ group.name }}</h3>
+              <dl>
+                @for (t of group.terms; track t.term) {
+                  <dt>{{ t.term }}</dt>
+                  <dd>{{ t.definition }}</dd>
+                }
+              </dl>
+            </div>
+          }
+        </div>
+      </section>
+
       <p class="dim mono">Generated from the live model's report.json · release {{ r.releaseId }}</p>
     } @else if (error()) {
       <div class="placeholder error" role="alert">Couldn't load the model report: {{ error() }}</div>
@@ -576,6 +596,16 @@ interface CheckRow {
       gap: 20px;
       width: 100%;
       max-width: 1280px;
+    }
+    .terms {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+      gap: 24px 32px;
+    }
+    .terms h3 {
+      margin: 0 0 10px;
+      font-size: 14px;
+      color: var(--cyan);
     }
     header {
       display: flex;
@@ -922,16 +952,18 @@ export class Findings {
   protected readonly sections = SECTIONS;
   protected readonly compareColumns = COMPARE;
 
+  /** Tooltips come from the shared glossary, the same text as the Terms section at the bottom. */
   protected readonly tips = {
-    balancedAccuracy:
-      'The average of recall on trash and recall on working objects, so both count equally however many of each there are. Always giving the same answer scores 50%.',
-    precision: 'Of the objects the model calls trash, the share the catalog agrees are trash. TP ÷ (TP + FP).',
-    recall: 'Of the objects the catalog says are trash, the share the model also calls trash. Also called sensitivity. TP ÷ (TP + FN).',
-    rocAuc:
-      'Area under the ROC curve: the chance that a random trash object gets a higher trash score than a random working one. 0.5 is guessing, 1 is perfect.',
-    matrix:
-      'A scorecard of the final test: each object lands in one of four boxes, depending on what the catalog says and what the model said. Precision, recall and specificity all come from these four counts.',
+    balancedAccuracy: TERMS.balancedAccuracy.definition,
+    precision: TERMS.precision.definition,
+    recall: TERMS.recall.definition,
+    rocAuc: TERMS.rocAuc.definition,
+    matrix: TERMS.confusionMatrix.definition,
   };
+  protected readonly termGroups = TERM_GROUPS.map((name) => ({
+    name,
+    terms: Object.values(TERMS).filter((t) => t.group === name),
+  }));
 
   /** The deployed model's entry in the comparison, which holds its cross-validation and test scores. */
   private readonly chosenKey = computed(() => this.report()?.model.key ?? 'random_forest');
