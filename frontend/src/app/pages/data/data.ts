@@ -276,11 +276,11 @@ export class Data {
       cellClass: 'mono',
       getQuickFilterText: searched,
     },
-    { field: 'regime', headerName: 'Orbit', headerTooltip: 'LEO low, MEO medium, GEO geostationary, HEO elliptical. Definitions under Terms on Findings.', width: 90, valueFormatter: (p) => p.value ?? '—' },
+    { field: 'regime', headerName: 'Orbit', headerTooltip: 'LEO low, MEO medium, GEO geostationary, HEO highly elliptical. Full definitions in the Glossary.', width: 90, valueFormatter: (p) => p.value ?? '—' },
     {
       colId: 'model',
       headerName: 'Model says',
-      headerTooltip: 'The model\'s answer from the four orbit values alone',
+      headerTooltip: TERMS.prediction.definition,
       width: 120,
       hide: !this.hasModel(),
       valueGetter: (p) => (p.data?.prediction ? (p.data.prediction.isTrash ? 'trash' : 'not_trash') : null),

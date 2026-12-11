@@ -128,6 +128,11 @@ export const TERMS = {
     group: 'The model',
     definition: 'The four numbers the model sees: perigee, apogee, inclination and period. Never names or IDs.',
   },
+  prediction: {
+    term: 'Prediction (Model says)',
+    group: 'The model',
+    definition: "The model's answer, trash or not trash, from the four orbit values alone.",
+  },
   splitByLaunch: {
     term: 'Split by launch',
     group: 'The model',
@@ -216,12 +221,12 @@ export const TERMS = {
     definition: 'A false alarm is a working object the model calls trash. A miss is trash the model lets through.',
   },
   rocAuc: {
-    term: 'ROC AUC',
+    term: 'ROC-AUC',
     group: 'Scores',
     definition: 'The chance that a random trash object gets a higher trash score than a random working one. 0.5 is guessing, 1 is perfect.',
   },
   prAuc: {
-    term: 'PR AUC',
+    term: 'PR-AUC',
     group: 'Scores',
     definition: 'Average precision over every trash-score cutoff. Guessing scores the share of objects that are trash, so read it against that.',
   },
