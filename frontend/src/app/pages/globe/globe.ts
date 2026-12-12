@@ -74,19 +74,8 @@ interface Coastlines {
   features: { geometry: { coordinates: [number, number][] } }[];
 }
 
-/** The model's verdict when there is one, otherwise the catalog's label. null means unknown. */
-const isTrash = (o: OrbitObject) => o.prediction?.isTrash ?? (o.label === null ? null : o.label === 'trash');
-
-const verdictOf = (o: OrbitObject): Verdict => {
-  const trash = isTrash(o);
-  return trash === null ? 'unknown' : trash ? 'trash' : 'not_trash';
-};
-
 /** Starlink is its own layer, whatever its verdict; its dots still take their verdict's color. */
-const layerOf = (o: OrbitObject): Layer => (isStarlink(o) ? 'starlink' : verdictOf(o));
-
-/** Starlink is over half the points and hides everything under it, so it gets its own layer. */
-const isStarlink = (o: OrbitObject) => o.name.startsWith('STARLINK');
+const layerOf = (o: OrbitObject, verdict: Verdict): Layer => (o.name.startsWith('STARLINK') ? 'starlink' : verdict);
 
 /** The 3D globe (or the altitude × inclination chart), with layer controls and the selected object. */
 @Component({
@@ -122,7 +111,13 @@ const isStarlink = (o: OrbitObject) => o.name.startsWith('STARLINK');
           <dt>Position from</dt><dd>{{ source(object.group) }}</dd>
           <dt>Catalog says</dt><dd>{{ object.label === null ? 'Unknown' : object.label === 'trash' ? 'Trash' : 'Not trash' }}</dd>
           <dt>Model says</dt>
-          <dd>{{ object.prediction ? (object.prediction.isTrash ? 'Trash' : 'Not trash') : 'No model yet' }}</dd>
+          <dd>
+            @if (catalog.predictionFor(object); as prediction) {
+              {{ prediction.isTrash ? 'Trash' : 'Not trash' }}
+            } @else {
+              Not yet categorized
+            }
+          </dd>
           @if (object.group !== 'approximate') {
             <dt>Orbit data as of</dt><dd>{{ object.elements.EPOCH.slice(0, 16).replace('T', ' ') }} UTC</dd>
           }
@@ -310,7 +305,7 @@ const isStarlink = (o: OrbitObject) => o.name.startsWith('STARLINK');
   `,
 })
 export class Globe {
-  private readonly catalog = inject(CatalogService);
+  protected readonly catalog = inject(CatalogService);
   private readonly http = inject(HttpClient);
   private readonly dialog = inject(MatDialog);
   /** ?norad= from the Data page's Globe button: select that object and fly to it once positions arrive. */
@@ -330,9 +325,20 @@ export class Globe {
   protected readonly status = signal<'loading' | 'ready' | 'empty' | 'error'>('loading');
   protected readonly error = signal('');
 
-  protected readonly layers = computed(() =>
-    LAYERS.map((l) => ({ ...l, count: this.objects().filter((o) => layerOf(o) === l.id).length })),
+  /** Use the same prediction for the card, dot color and layer, keeping Cesium's object references intact. */
+  private readonly verdicts = computed(() =>
+    this.objects().map((object): Verdict => {
+      const prediction = this.catalog.predictionFor(object);
+      return prediction ? (prediction.isTrash ? 'trash' : 'not_trash') : object.label ?? 'unknown';
+    }),
   );
+
+  protected readonly layers = computed(() => {
+    const counts: Record<Layer, number> = { trash: 0, not_trash: 0, unknown: 0, starlink: 0 };
+    const verdicts = this.verdicts();
+    this.objects().forEach((object, i) => counts[layerOf(object, verdicts[i])]++);
+    return LAYERS.map((layer) => ({ ...layer, count: counts[layer.id] }));
+  });
   /** True once the first positions are on the globe: until then the spinner shows. */
   private readonly positioned = signal(false);
   protected readonly loadingText = computed(() => {
@@ -667,14 +673,15 @@ export class Globe {
       }
       this.styledSelected = selected;
     }
+    const verdicts = this.verdicts();
     this.points.forEach((point, i) => {
       const object: OrbitObject = point.id;
-      const verdict = verdictOf(object);
+      const verdict = verdicts[i];
       const color = verdict === 'unknown' ? UNKNOWN : verdict === 'trash' ? TRASH : NOT_TRASH;
       const isSelected = object === selected;
       point.color = color.withAlpha(isSelected ? 1 : verdict === 'not_trash' ? NOT_TRASH_ALPHA : POINT_ALPHA);
       // The selected object stays visible even if its layer is switched off
-      point.show = this.placed[i] === 1 && (isSelected || shown.has(layerOf(object)));
+      point.show = this.placed[i] === 1 && (isSelected || shown.has(layerOf(object, verdict)));
     });
   }
 }

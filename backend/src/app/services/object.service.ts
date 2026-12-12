@@ -42,18 +42,18 @@ const latestSnapshot = () =>
 // ---------------------------------------------------------------------------
 
 /**
- * JSON text of the big list responses, rebuilt when a newer snapshot finishes.
- * Anything that writes to `objects` outside a snapshot (scoring, plan.md §9 step 7) must call clearObjectCache.
+ * Include the latest object write so scoring in another process invalidates this API's cached lists too.
  */
 const cache = new Map<string, Promise<string>>();
 
 export const clearObjectCache = () => cache.clear();
 
 const cachedJson = async (name: string, build: () => Promise<unknown>): Promise<string> => {
-  const snapshot = await Snapshot.findOne({ status: { $in: ['done', 'failed'] } }, { _id: 1 })
-    .sort({ finishedAt: -1 })
-    .lean();
-  const key = `${name}@${snapshot?._id ?? 'none'}`;
+  const [snapshot, latest] = await Promise.all([
+    Snapshot.findOne({ status: { $in: ['done', 'failed'] } }, { _id: 1 }).sort({ finishedAt: -1 }).lean(),
+    SpaceObject.findOne({}, { _id: 0, updatedAt: 1 }).sort({ updatedAt: -1 }).lean(),
+  ]);
+  const key = `${name}@${snapshot?._id ?? 'none'}:${latest?.updatedAt?.getTime() ?? 0}`;
   let json = cache.get(key);
   if (!json) {
     // Drop this response's copy from an older snapshot

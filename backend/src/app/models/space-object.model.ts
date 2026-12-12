@@ -136,6 +136,7 @@ const spaceObjectSchema = new Schema<ISpaceObject>(
 );
 
 spaceObjectSchema.index({ noradId: 1 }, { unique: true });
+spaceObjectSchema.index({ updatedAt: -1 });
 spaceObjectSchema.index({ inOrbit: 1 });
 spaceObjectSchema.index({ label: 1 });
 spaceObjectSchema.index({ type: 1 });

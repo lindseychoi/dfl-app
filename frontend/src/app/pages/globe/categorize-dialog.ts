@@ -375,6 +375,7 @@ export class CategorizeDialog {
   protected search(value: string) {
     this.query.set(value);
     this.picked.set(null);
+    this.prediction.set(null);
     if (this.catalogStatus() === 'idle') {
       this.catalogStatus.set('loading');
       this.catalog.objects().subscribe({
@@ -413,19 +414,30 @@ export class CategorizeDialog {
     this.mode.set('orbit');
     this.query.set('');
     this.picked.set(null);
+    this.prediction.set(null);
   }
 
   protected submit() {
-    const { perigee, apogee, inclination, period } = this.form.getRawValue();
+    const orbit = this.form.getRawValue();
+    const picked = this.picked();
+    const stillSelected = () =>
+      this.picked() === picked && this.fields.every(({ name }) => this.form.controls[name].value === orbit[name]);
     this.loading.set(true);
     this.error.set(null);
-    this.ml.predict({ perigee, apogee, inclination, period }, this.picked()?.noradId).subscribe({
+    this.ml.predict(orbit, picked?.noradId).subscribe({
       next: (verdict) => {
-        this.prediction.set(verdict);
+        if (picked) {
+          this.catalog.recordPrediction(picked.noradId, verdict);
+        }
+        if (stillSelected()) {
+          this.prediction.set(verdict);
+        }
         this.loading.set(false);
       },
       error: (error: HttpErrorResponse) => {
-        this.error.set(error.error?.message ?? error.message);
+        if (stillSelected()) {
+          this.error.set(error.error?.message ?? error.message);
+        }
         this.loading.set(false);
       },
     });

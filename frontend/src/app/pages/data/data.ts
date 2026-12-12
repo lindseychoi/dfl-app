@@ -8,6 +8,7 @@ import {
   AllCommunityModule,
   ColDef,
   GridApi,
+  GetRowIdParams,
   CellKeyDownEvent,
   FullWidthCellKeyDownEvent,
   GridReadyEvent,
@@ -100,7 +101,7 @@ const THEME = themeQuartz.withPart(colorSchemeDark).withParams({
           class="chip"
           [class.active]="filter() === chip.id"
           [disabled]="chip.id === 'disagrees' && !hasModel()"
-          [title]="chip.id === 'disagrees' && !hasModel() ? 'Available once the model is trained' : ''"
+          [title]="chip.id === 'disagrees' && !hasModel() ? 'Available once a catalog object has been categorized' : ''"
           (click)="select(chip.id)"
         >
           {{ chip.name }} <span class="count">{{ chip.count?.toLocaleString() }}</span>
@@ -123,6 +124,7 @@ const THEME = themeQuartz.withPart(colorSchemeDark).withParams({
         class="grid"
         [theme]="theme"
         [rowData]="rows()"
+        [getRowId]="getRowId"
         [columnDefs]="columns()"
         [defaultColDef]="defaultColDef"
         [loading]="rows() === undefined"
@@ -218,7 +220,12 @@ export class Data {
 
   protected readonly theme = THEME;
   /** undefined while loading */
-  protected readonly rows = signal<CatalogRow[] | undefined>(undefined);
+  private readonly catalogRows = signal<CatalogRow[] | undefined>(undefined);
+  protected readonly rows = computed(() => {
+    const rows = this.catalogRows();
+    return rows && this.catalog.withPredictions(rows);
+  });
+  protected readonly getRowId = ({ data }: GetRowIdParams<CatalogRow>) => String(data.noradId);
   protected readonly error = signal('');
   protected readonly search = signal('');
   protected readonly filter = toSignal(
@@ -303,7 +310,7 @@ export class Data {
 
   constructor() {
     this.catalog.objects().subscribe({
-      next: (rows) => this.rows.set(rows),
+      next: (rows) => this.catalogRows.set(rows),
       error: (error: HttpErrorResponse) => this.error.set(error.error?.message ?? error.message),
     });
     // Re-run the chip filter whenever the URL's filter changes

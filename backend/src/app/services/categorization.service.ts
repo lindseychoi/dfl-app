@@ -1,6 +1,6 @@
 /** Saving and listing runs of the Categorize dialog (plan.md §3, `categorizations`). */
 import { Categorization } from '../models/categorization.model';
-import { SpaceObject } from '../models/space-object.model';
+import { CatalogFields } from '../models/space-object.model';
 import { User } from '../models/user.model';
 import { OrbitValues, Verdict } from './ml.service';
 
@@ -12,15 +12,12 @@ export const recordCategorization = async (
   orbit: OrbitValues,
   verdict: Verdict & { modelVersion: string },
   userId: string,
-  noradId: number | null
+  object: Pick<CatalogFields, 'noradId' | 'name' | 'label'> | null
 ) => {
-  const [user, object] = await Promise.all([
-    User.findById(userId, { email: 1 }).lean(),
-    noradId === null ? null : SpaceObject.findOne({ noradId }, { _id: 0, name: 1, label: 1 }).lean(),
-  ]);
+  const user = await User.findById(userId, { email: 1 }).lean();
   await Categorization.create({
     ...orbit,
-    noradId: object ? noradId : null,
+    noradId: object?.noradId ?? null,
     name: object?.name ?? null,
     catalogLabel: object?.label ?? null,
     isTrash: verdict.isTrash,
