@@ -2,6 +2,7 @@
 import { Request, Response, NextFunction } from 'express';
 import * as categorizationService from '../services/categorization.service';
 import * as mlService from '../services/ml.service';
+import { scoreCatalogObject } from '../services/scoring.service';
 import { AuthRequest } from '../../middleware/auth';
 import { AppError } from '../../middleware/error-handler';
 
@@ -17,8 +18,7 @@ const ORBIT_FIELDS = ['perigee', 'apogee', 'inclination', 'period'] as const;
 
 /**
  * Rejects a request without the four orbital values as numbers. Range checks happen in the ML service (a 422).
- * `noradId` is optional: the dialog sends it when the orbit came from a catalog object. Every run is saved for
- * Overview's "Recent categorizations"; a failed save is logged and doesn't cost the user their verdict.
+ * Only a picked catalog orbit gets a stored score. Both kinds of runs go to Overview's history.
  */
 export const predict = async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
@@ -33,9 +33,11 @@ export const predict = async (req: AuthRequest, res: Response, next: NextFunctio
     }
     const [perigee, apogee, inclination, period] = ORBIT_FIELDS.map((field) => body[field] as number);
     const orbit = { perigee, apogee, inclination, period };
-    const verdict = await mlService.predict(orbit);
+    const { verdict, object } = noradId === null
+      ? { verdict: await mlService.predict(orbit), object: null }
+      : await scoreCatalogObject(noradId, orbit);
     try {
-      await categorizationService.recordCategorization(orbit, verdict, req.user!.id, noradId);
+      await categorizationService.recordCategorization(orbit, verdict, req.user!.id, object);
     } catch (error) {
       console.error('Could not save the categorization:', error);
     }

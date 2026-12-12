@@ -3,6 +3,7 @@
  * Express asks Flask in batches and does all the writing, so Flask never needs database access.
  */
 import { AnyBulkWriteOperation } from 'mongoose';
+import { AppError } from '../../middleware/error-handler';
 import { Label, Prediction, SpaceObject } from '../models/space-object.model';
 import * as mlService from './ml.service';
 import { clearObjectCache } from './object.service';
@@ -17,6 +18,36 @@ interface Scorable extends mlService.OrbitValues {
 
 /** label != null && label != prediction: the Data page's "Model disagrees" filter. */
 export const disagrees = (label: Label | null, isTrash: boolean) => label !== null && (label === 'trash') !== isTrash;
+
+/** Score a picked catalog row. The batch endpoint includes the exact release that produced the verdict. */
+export const scoreCatalogObject = async (noradId: number, orbit: mlService.OrbitValues) => {
+  const { modelVersion, releaseId, predictions } = await mlService.predictBatch([{ noradId, ...orbit }]);
+  if (predictions.length !== 1 || predictions[0].noradId !== noradId) {
+    throw new AppError(502, 'The ML service returned a prediction for the wrong object');
+  }
+  const { isTrash, confidence } = predictions[0];
+  const verdict = { isTrash, confidence, modelVersion };
+  const prediction: Prediction = { ...verdict, releaseId, scoredAt: new Date() };
+
+  // Match all four inputs at write time so a stale form or a custom orbit can't overwrite another orbit's score.
+  const object = await SpaceObject.findOneAndUpdate(
+    { noradId, inOrbit: true, hasOrbitalValues: true, ...orbit },
+    [
+      {
+        $set: {
+          prediction: { $literal: prediction },
+          disagrees: { $and: [{ $ne: ['$label', null] }, { $ne: ['$label', isTrash ? 'trash' : 'not_trash'] }] },
+        },
+      },
+    ],
+    { updatePipeline: true, projection: { _id: 0, noradId: 1, name: 1, label: 1 } }
+  ).lean();
+  if (!object) {
+    throw new AppError(409, 'The orbit no longer matches the catalog. Reload and select the object again.');
+  }
+  clearObjectCache();
+  return { verdict, object };
+};
 
 /** The write for one scored object. */
 export const predictionUpdate = (

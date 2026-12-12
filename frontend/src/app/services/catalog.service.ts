@@ -1,9 +1,11 @@
 import { HttpClient } from '@angular/common/http';
-import { Injectable, effect, inject } from '@angular/core';
+import { Injectable, effect, inject, signal } from '@angular/core';
 import { Observable, catchError, shareReplay, throwError } from 'rxjs';
 import { CatalogRow, CatalogSummary } from '../models/catalog.model';
 import { OrbitObject } from '../models/orbit.model';
 import { API_URL, AuthService } from './auth.service';
+
+type Prediction = NonNullable<CatalogRow['prediction']>;
 
 /**
  * Calls the catalog routes on the Express API. The two big lists (several MB each) are fetched once per login and
@@ -14,6 +16,8 @@ export class CatalogService {
   private readonly http = inject(HttpClient);
   private objects$?: Observable<CatalogRow[]>;
   private orbits$?: Observable<OrbitObject[]>;
+  // Keep scores from the dialog visible even if a list request started before the prediction finished.
+  private readonly predictions = signal(new Map<number, Prediction>());
 
   constructor() {
     const auth = inject(AuthService);
@@ -40,6 +44,30 @@ export class CatalogService {
     return (this.orbits$ ??= this.cached(this.http.get<OrbitObject[]>(`${API_URL}/objects/orbits`), () => (this.orbits$ = undefined)));
   }
 
+  recordPrediction(noradId: number, { isTrash, confidence }: Prediction) {
+    this.predictions.update((scores) => new Map(scores).set(noradId, { isTrash, confidence }));
+  }
+
+  predictionFor(row: Pick<CatalogRow, 'noradId' | 'prediction'>) {
+    return this.predictions().get(row.noradId) ?? row.prediction;
+  }
+
+  /** Give the grid updated predictions without replacing untouched catalog rows. */
+  withPredictions(rows: CatalogRow[]) {
+    const predictions = this.predictions();
+    if (!predictions.size) {
+      return rows;
+    }
+    return rows.map((row) => {
+      const prediction = predictions.get(row.noradId);
+      if (!prediction) {
+        return row;
+      }
+      const disagrees = row.label !== null && (row.label === 'trash') !== prediction.isTrash;
+      return { ...row, prediction, disagrees };
+    });
+  }
+
   /** Small and changes with every load, so never cached. */
   summary() {
     return this.http.get<CatalogSummary>(`${API_URL}/summary`);
@@ -49,6 +77,7 @@ export class CatalogService {
   clear() {
     this.objects$ = undefined;
     this.orbits$ = undefined;
+    this.predictions.set(new Map());
   }
 
   /** Shares one request between every subscriber. A failed request isn't kept, so the next visit retries. */

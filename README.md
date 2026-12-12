@@ -11,7 +11,7 @@ What's in it so far:
 - A seed script that creates the admin login, loads the frozen catalog snapshot, and scores it with the model
 - An Angular app with a dark theme: login page, sidebar, route guards, an interceptor that adds the token and logs out on a 401, and the Overview, Categorize (the globe, plus its Categorize dialog), Data, Findings and Glossary pages (most still placeholders)
 - A Cesium globe that plots objects from their CelesTrak orbital elements, with positions computed in a web worker. It has no data until the first catalog pull.
-- A Python ML service with the trained random forest (v1, committed in `ml/models/`): `/predict` for the Categorize dialog, `/predict/batch` for scoring the catalog, and `/model/info` and `/model/report`
+- A Python ML service with the trained random forest (v1, committed in `ml/models/`): `/predict` for custom orbits, `/predict/batch` for one or more catalog objects, and `/model/info` and `/model/report`
 - CI (GitHub Actions) for all three parts, and a Heroku build script
 
 ## How I set it up
@@ -81,7 +81,7 @@ plan.md              Design decisions and the build checklist
 | Retrain the model | "The model" below |
 | Change the trash rule | `shared/trash-definition.json`, then re-seed with `--force` to relabel, retrain with `make train` (`ml/training/dataset.py` reads the same file), and run `make score`. `ml/scripts/profile_catalog.py` still hard-codes the rule. |
 | Change colors or fonts | `frontend/src/styles/_tokens.scss`, plus the hex copies at the top of `globe.ts` |
-| Change what the globe plots | `globe.ts` (`isTrash`, `restyle`) and `orbit.worker.ts` |
+| Change what the globe plots | `globe.ts` (`verdicts`, `restyle`) and `orbit.worker.ts` |
 | Change auth rules | `backend/src/middleware/auth.ts` and `frontend/src/app/guards/` |
 | See what's next | `plan.md` §9 |
 
@@ -89,7 +89,7 @@ plan.md              Design decisions and the build checklist
 
 - **Login:** the Login page → `AuthService.login()` → `POST /auth/login` → bcrypt check and a signed JWT → token, role and email saved in signals and `localStorage` → Overview.
 - **Any logged-in call:** `authInterceptor` adds the token → the `authenticate` middleware checks it → the route. A 401 anywhere except `/auth` logs the user out.
-- **Categorize:** `CategorizeDialog.submit()` → `POST /ml/predict` → `ml.controller` checks the four fields → `ml.service` calls Flask with the API key → the forest's verdict and confidence come back the same way.
+- **Categorize** sends the four orbit values to `POST /ml/predict`. For a selected catalog object, Express also receives the NORAD ID and stores the verdict and model release on the matching object. The globe and Data grid update immediately. If the orbit has changed since selection, the API returns 409. Hand-entered or edited orbits only appear in recent categorizations.
 - **Scoring:** `make score` (and the end of `make seed`) → `scoring.service.ts` finds in-orbit objects the loaded model hasn't scored → `POST /predict/batch`, 1,000 at a time → `prediction` and `disagrees` written onto each object → the list cache is cleared.
 - **Globe:** `CatalogService.orbits()` → one point per object → the elements go to `orbit.worker.ts`, which sends back positions every 5 seconds → `restyle()` applies the layer toggles and colors.
 
@@ -160,7 +160,7 @@ All routes are under `/api/v1`.
 | POST | `/auth/login` | Public |
 | GET | `/auth/me` | Logged in |
 | GET | `/ml/health` | Logged in (checks the ML service) |
-| POST | `/ml/predict` | Logged in; body `{ perigee, apogee, inclination, period }` → `{ isTrash, confidence, modelVersion }` |
+| POST | `/ml/predict` | Logged in. `{ perigee, apogee, inclination, period, noradId? }` → `{ isTrash, confidence, modelVersion }` |
 | GET | `/report` | Logged in; the loaded model's `report.json` (Findings) |
 | GET | `/objects` | Logged in; in-orbit catalog objects for the Data grid (`?all=true` adds decayed). gzip + ETag. |
 | GET | `/objects/orbits` | Logged in; objects with CelesTrak GP elements for the Globe (empty until the first pull) |
@@ -216,7 +216,7 @@ For a second endpoint, add a blueprint in `ml/app/routers/` (copy `predict.py`, 
 make test
 ```
 
-The frontend has two unit tests. The ML service has 26 pytest tests: the routes (health, predict, batch, model info and report, input validation, no model loaded, the API key check, JSON errors) against a small model trained on the real snapshot, plus training itself (every label case, settings checks, the plan's row counts, and the report's contents). The backend has Jest tests for catalog parsing (`backend/src/app/services/catalog.service.spec.ts`: every trash-label case, in-orbit rules, typed values, refusing bad files, orbit regimes, and the plan's counts from the frozen snapshot), the approximate positions for unknowns, and the scoring rules. Backend specs sit next to the code as `*.spec.ts` and are left out of the build by `backend/tsconfig.build.json`.
+Frontend tests cover the app shell and the Categorize dialog, including updates to the globe and Data grid. The ML service has 26 pytest tests: the routes (health, predict, batch, model info and report, input validation, no model loaded, the API key check, JSON errors) against a small model trained on the real snapshot, plus training itself (every label case, settings checks, the plan's row counts, and the report's contents). The backend has Jest tests for catalog parsing (`backend/src/app/services/catalog.service.spec.ts`: every trash-label case, in-orbit rules, typed values, refusing bad files, orbit regimes, and the plan's counts from the frozen snapshot), the approximate positions for unknowns, and the scoring rules. Backend specs sit next to the code as `*.spec.ts` and are left out of the build by `backend/tsconfig.build.json`.
 
 ## CI/CD and deployment
 
